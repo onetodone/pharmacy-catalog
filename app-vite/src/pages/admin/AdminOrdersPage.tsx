@@ -1,8 +1,9 @@
 import { Fragment, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { dateTime, money } from '@/lib/format'
+import { useListParams } from '@/lib/list-params'
 import { useAuth } from '@/context/auth'
 import { useConfirm } from '@/context/confirm'
 import {
@@ -13,9 +14,12 @@ import {
   useUpdateOrderStatus,
   useUpdatePaymentStatus,
 } from '@/lib/orders'
-import type { Order, OrderStatus, Paginated } from '@/lib/types'
+import type { Order, Paginated } from '@/lib/types'
+import { FilterSelect } from '@/components/FilterSelect'
 import { PageHeader } from '@/components/PageHeader'
-import { Pagination } from '@/components/Pagination'
+import { PageSizeSelect, Pagination } from '@/components/Pagination'
+import { SearchInput } from '@/components/SearchInput'
+import { StatusSelect } from '@/components/StatusSelect'
 import { OrderItems } from '@/components/OrderItems'
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/badges'
 import { Button } from '@/components/ui/button'
@@ -29,37 +33,42 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+const PAGE_SIZES = [10, 25, 50] as const
 
-const ALL = 'all'
+const toOptions = (values: string[]) =>
+  values.map((v) => ({ value: v, label: v }))
 
 export function AdminOrdersPage() {
   const { user } = useAuth()
   const confirm = useConfirm()
   const isAdmin = user?.role === 'ADMIN'
-  const [page, setPage] = useState(1)
-  const [status, setStatus] = useState(ALL)
+  const { params, page, pageSize, update, setPage, setPageSize } =
+    useListParams(PAGE_SIZES, 10)
   const [open, setOpen] = useState<number | null>(null)
 
   const updateStatus = useUpdateOrderStatus()
   const updatePayment = useUpdatePaymentStatus()
   const deleteOrder = useDeleteOrder()
 
-  const params = {
+  const search = params.get('q') ?? ''
+  const status = ORDER_STATUSES.find((s) => s === params.get('status'))
+  const paymentStatus = PAYMENT_STATUSES.find(
+    (s) => s === params.get('payment'),
+  )
+  const filtered = !!(search || status || paymentStatus)
+  const columns = isAdmin ? 8 : 7
+
+  const query = {
     page,
-    pageSize: 10,
-    status: status === ALL ? undefined : status,
+    pageSize,
+    search: search || undefined,
+    status,
+    paymentStatus,
   }
   const { data, isPending } = useQuery({
-    queryKey: ['orders', 'admin', params],
+    queryKey: ['orders', 'admin', query],
     queryFn: async () =>
-      (await api.get<Paginated<Order>>('/orders', { params })).data,
+      (await api.get<Paginated<Order>>('/orders', { params: query })).data,
     placeholderData: keepPreviousData,
   })
 
@@ -74,62 +83,82 @@ export function AdminOrdersPage() {
         }
       />
 
-      <div className="mb-4">
-        <Select
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchInput
+          className="w-full sm:w-56"
+          placeholder="Search by order number"
+          value={search}
+          onChange={(q) => update({ q }, { replace: true })}
+        />
+        <FilterSelect
+          label="Payment"
+          allLabel="Payment: all"
+          value={paymentStatus}
+          options={toOptions(PAYMENT_STATUSES)}
+          onChange={(v) => update({ payment: v })}
+        />
+        <FilterSelect
+          label="Status"
+          allLabel="Status: all"
           value={status}
-          onValueChange={(v) => {
-            setPage(1)
-            setStatus(v)
-          }}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All statuses</SelectItem>
-            {ORDER_STATUSES.map((s) => (
-              <SelectItem key={s} value={s}>
-                {s}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          options={toOptions(ORDER_STATUSES)}
+          onChange={(v) => update({ status: v })}
+        />
+        {filtered && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              update({ q: undefined, payment: undefined, status: undefined })
+            }
+          >
+            <RotateCcw /> Reset
+          </Button>
+        )}
+        <div className="ml-auto">
+          <PageSizeSelect
+            value={pageSize}
+            options={PAGE_SIZES}
+            onChange={setPageSize}
+          />
+        </div>
       </div>
 
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table className="min-w-[60rem] table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8" />
-                <TableHead>Order</TableHead>
+                <TableHead className="w-11" />
+                <TableHead className="w-32">Order</TableHead>
                 <TableHead>
                   {isAdmin ? 'Customer / Supplier' : 'Customer'}
                 </TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Payment</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead className="text-right">Manage</TableHead>
+                <TableHead className="w-44">Date</TableHead>
+                <TableHead className="w-36">Payment</TableHead>
+                <TableHead className="w-40">Status</TableHead>
+                <TableHead className="w-36 text-right">Total</TableHead>
+                {isAdmin && <TableHead className="w-16" />}
               </TableRow>
             </TableHeader>
             <TableBody>
               {isPending &&
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={8}>
+                    <TableCell colSpan={columns}>
                       <Skeleton className="h-6 w-full" />
                     </TableCell>
                   </TableRow>
                 ))}
               {data?.data.map((order) => {
                 const next = allowedNextStatuses(user!.role, order.status)
-                const statusOptions = [order.status, ...next]
                 return (
                   <Fragment key={order.id}>
                     <TableRow>
                       <TableCell>
                         <button
+                          aria-label={`Items of order ${order.code}`}
+                          aria-expanded={open === order.id}
                           onClick={() =>
                             setOpen(open === order.id ? null : order.id)
                           }
@@ -145,72 +174,65 @@ export function AdminOrdersPage() {
                         {order.code}
                       </TableCell>
                       <TableCell className="text-sm">
-                        {isAdmin
-                          ? `${order.customer.name} / ${order.supplier.name}`
-                          : order.customer.name}
+                        <div className="truncate" title={order.customer.name}>
+                          {order.customer.name}
+                        </div>
+                        {isAdmin && (
+                          <div
+                            className="truncate text-xs text-muted-foreground"
+                            title={order.supplier.name}
+                          >
+                            {order.supplier.name}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {dateTime(order.createdAt)}
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <PaymentStatusBadge status={order.paymentStatus} />
-                          <Select
-                            value={order.paymentStatus}
-                            onValueChange={(v) =>
-                              updatePayment.mutate({
-                                id: order.id,
-                                paymentStatus: v as never,
-                              })
-                            }
-                          >
-                            <SelectTrigger className="h-7 w-[7.5rem] text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {PAYMENT_STATUSES.map((s) => (
-                                <SelectItem key={s} value={s}>
-                                  {s}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
+                        <StatusSelect
+                          label={`Payment status of order ${order.code}`}
+                          value={order.paymentStatus}
+                          options={PAYMENT_STATUSES}
+                          renderBadge={(s) => <PaymentStatusBadge status={s} />}
+                          disabled={updatePayment.isPending}
+                          onChange={(paymentStatus) =>
+                            updatePayment.mutate({
+                              id: order.id,
+                              paymentStatus,
+                            })
+                          }
+                        />
                       </TableCell>
                       <TableCell>
                         {next.length > 0 ? (
-                          <Select
+                          <StatusSelect
+                            label={`Status of order ${order.code}`}
                             value={order.status}
-                            onValueChange={(v) =>
-                              updateStatus.mutate({
-                                id: order.id,
-                                status: v as OrderStatus,
-                              })
+                            options={ORDER_STATUSES.filter(
+                              (s) => s === order.status || next.includes(s),
+                            )}
+                            renderBadge={(s) => <OrderStatusBadge status={s} />}
+                            disabled={updateStatus.isPending}
+                            onChange={(status) =>
+                              updateStatus.mutate({ id: order.id, status })
                             }
-                          >
-                            <SelectTrigger className="h-7 w-[8.5rem] text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {statusOptions.map((s) => (
-                                <SelectItem key={s} value={s}>
-                                  {s}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          />
                         ) : (
-                          <OrderStatusBadge status={order.status} />
+                          <div className="px-[7px]">
+                            <OrderStatusBadge status={order.status} />
+                          </div>
                         )}
                       </TableCell>
                       <TableCell className="text-right font-medium">
                         {money(order.totalPrice)}
                       </TableCell>
-                      <TableCell className="text-right">
-                        {isAdmin && (
+                      {isAdmin && (
+                        <TableCell className="text-right">
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Delete order ${order.code}`}
                             onClick={async () => {
                               if (
                                 await confirm({
@@ -226,12 +248,12 @@ export function AdminOrdersPage() {
                           >
                             <Trash2 className="text-destructive" />
                           </Button>
-                        )}
-                      </TableCell>
+                        </TableCell>
+                      )}
                     </TableRow>
                     {open === order.id && (
                       <TableRow>
-                        <TableCell colSpan={8} className="p-0">
+                        <TableCell colSpan={columns} className="p-0">
                           <OrderItems items={order.items} note={order.note} />
                         </TableCell>
                       </TableRow>
@@ -242,10 +264,12 @@ export function AdminOrdersPage() {
               {data && data.data.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={8}
+                    colSpan={columns}
                     className="py-12 text-center text-muted-foreground"
                   >
-                    No orders.
+                    {filtered
+                      ? 'No orders match your filters.'
+                      : 'No orders yet.'}
                   </TableCell>
                 </TableRow>
               )}
@@ -255,7 +279,7 @@ export function AdminOrdersPage() {
       </Card>
       {data && (
         <Pagination
-          page={data.page}
+          page={page}
           pageCount={data.pageCount}
           total={data.total}
           onPage={setPage}

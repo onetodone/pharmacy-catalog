@@ -89,6 +89,7 @@ export function AdminNewsPage() {
     <div>
       <PageHeader
         title="News"
+        description="Posts shown to customers and on the dashboard."
         actions={
           <Button onClick={() => setDialog({ mode: 'create' })}>
             <Plus /> New post
@@ -98,20 +99,25 @@ export function AdminNewsPage() {
 
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table className="min-w-[40rem] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>Title</TableHead>
-                <TableHead>Author</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead />
+                <TableHead className="w-48">Author</TableHead>
+                <TableHead className="w-44">Updated</TableHead>
+                <TableHead className="w-16" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {data?.data.map((post) => (
                 <TableRow key={post.id}>
-                  <TableCell className="font-medium">{post.title}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell
+                    className="truncate font-medium"
+                    title={post.title}
+                  >
+                    {post.title}
+                  </TableCell>
+                  <TableCell className="truncate text-sm text-muted-foreground">
                     {post.author.name}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
@@ -120,7 +126,11 @@ export function AdminNewsPage() {
                   <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Actions for ${post.title}`}
+                        >
                           <MoreVertical />
                         </Button>
                       </DropdownMenuTrigger>

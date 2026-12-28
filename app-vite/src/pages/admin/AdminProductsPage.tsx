@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   keepPreviousData,
@@ -6,16 +5,20 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { MoreVertical, Plus } from 'lucide-react'
-import { api, apiError, assetUrl } from '@/lib/api'
+import { MoreVertical, Plus, RotateCcw } from 'lucide-react'
+import { api, apiError } from '@/lib/api'
 import { money } from '@/lib/format'
 import { useAuth } from '@/context/auth'
-import { useCategories } from '@/lib/queries'
+import { useListParams } from '@/lib/list-params'
+import { useCategories, useManufacturers, useSuppliers } from '@/lib/queries'
+import { cn } from '@/lib/utils'
 import type { Paginated, Product } from '@/lib/types'
+import { FilterSelect } from '@/components/FilterSelect'
 import { PageHeader } from '@/components/PageHeader'
-import { Pagination } from '@/components/Pagination'
+import { PageSizeSelect, Pagination } from '@/components/Pagination'
+import { ProductThumb } from '@/components/ProductThumb'
+import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -28,13 +31,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -42,30 +38,57 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/sonner'
 
-const ALL = 'all'
+const PAGE_SIZES = [10, 25, 50] as const
+const LOW_STOCK = 5
+
+const toOptions = (items: { id: number; name: string }[] | undefined) =>
+  (items ?? []).map((i) => ({ value: String(i.id), label: i.name }))
 
 export function AdminProductsPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
   const qc = useQueryClient()
   const categories = useCategories()
+  const manufacturers = useManufacturers()
+  const suppliers = useSuppliers(isAdmin)
 
-  const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
-  const [categoryId, setCategoryId] = useState(ALL)
+  const { params, page, pageSize, update, setPage, setPageSize } =
+    useListParams(PAGE_SIZES, 10)
 
-  const params = {
+  const idParam = (key: string) => {
+    const id = Number(params.get(key))
+    return Number.isInteger(id) && id > 0 ? id : undefined
+  }
+  const search = params.get('q') ?? ''
+  const categoryId = idParam('category')
+  const manufacturerId = idParam('manufacturer')
+  const ownerId = isAdmin ? idParam('supplier') : undefined
+  const lowStock = params.get('stock') === 'low'
+  const filtered = !!(
+    search ||
+    categoryId ||
+    manufacturerId ||
+    ownerId ||
+    lowStock
+  )
+  const columns = isAdmin ? 7 : 6
+
+  const query = {
     page,
-    pageSize: 10,
+    pageSize,
     search: search || undefined,
-    categoryId: categoryId === ALL ? undefined : Number(categoryId),
-    includeArchived: true,
+    categoryId,
+    manufacturerId,
+    ownerId,
+    lowStock: lowStock || undefined,
+    // Archived products do not count as low stock on the dashboard.
+    includeArchived: lowStock ? undefined : true,
   }
 
   const { data, isPending } = useQuery({
-    queryKey: ['admin-products', params],
+    queryKey: ['admin-products', query],
     queryFn: async () =>
-      (await api.get<Paginated<Product>>('/products', { params })).data,
+      (await api.get<Paginated<Product>>('/products', { params: query })).data,
     placeholderData: keepPreviousData,
   })
 
@@ -102,56 +125,97 @@ export function AdminProductsPage() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap gap-3">
-        <Input
-          placeholder="Search…"
-          className="max-w-xs"
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchInput
+          className="w-full sm:w-56"
+          placeholder="Search by name or code"
           value={search}
-          onChange={(e) => {
-            setPage(1)
-            setSearch(e.target.value)
-          }}
+          onChange={(q) => update({ q }, { replace: true })}
         />
-        <Select
-          value={categoryId}
-          onValueChange={(v) => {
-            setPage(1)
-            setCategoryId(v)
-          }}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder="Category" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All categories</SelectItem>
-            {categories.data?.map((c) => (
-              <SelectItem key={c.id} value={String(c.id)}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FilterSelect
+          label="Category"
+          allLabel="All categories"
+          className="w-40"
+          value={categoryId?.toString()}
+          options={toOptions(categories.data)}
+          onChange={(v) => update({ category: v })}
+        />
+        <FilterSelect
+          label="Manufacturer"
+          allLabel="All manufacturers"
+          className="w-44"
+          value={manufacturerId?.toString()}
+          options={toOptions(manufacturers.data)}
+          onChange={(v) => update({ manufacturer: v })}
+        />
+        {isAdmin && (
+          <FilterSelect
+            label="Supplier"
+            allLabel="All suppliers"
+            className="w-44"
+            value={ownerId?.toString()}
+            options={toOptions(suppliers.data)}
+            onChange={(v) => update({ supplier: v })}
+          />
+        )}
+        <FilterSelect
+          label="Stock"
+          allLabel="Any stock"
+          className="w-28"
+          value={lowStock ? 'low' : undefined}
+          options={[{ value: 'low', label: 'Low stock' }]}
+          onChange={(v) => update({ stock: v })}
+        />
+        {filtered && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              update({
+                q: undefined,
+                category: undefined,
+                manufacturer: undefined,
+                supplier: undefined,
+                stock: undefined,
+              })
+            }
+          >
+            <RotateCcw /> Reset
+          </Button>
+        )}
+        <div className="ml-auto">
+          <PageSizeSelect
+            value={pageSize}
+            options={PAGE_SIZES}
+            onChange={setPageSize}
+          />
+        </div>
       </div>
 
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table
+            className={cn(
+              'table-fixed',
+              isAdmin ? 'min-w-[64rem]' : 'min-w-[52rem]',
+            )}
+          >
             <TableHeader>
               <TableRow>
                 <TableHead>Product</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead>Code</TableHead>
-                {isAdmin && <TableHead>Owner</TableHead>}
-                <TableHead className="text-right">Price</TableHead>
-                <TableHead className="text-right">Stock</TableHead>
-                <TableHead />
+                <TableHead className="w-44">Category</TableHead>
+                <TableHead className="w-28">Code</TableHead>
+                {isAdmin && <TableHead className="w-52">Supplier</TableHead>}
+                <TableHead className="w-28 text-right">Price</TableHead>
+                <TableHead className="w-20 text-right">Stock</TableHead>
+                <TableHead className="w-16" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {isPending &&
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={isAdmin ? 7 : 6}>
+                    <TableCell colSpan={columns}>
                       <Skeleton className="h-6 w-full" />
                     </TableCell>
                   </TableRow>
@@ -160,18 +224,11 @@ export function AdminProductsPage() {
                 <TableRow key={p.id} className={p.archived ? 'opacity-50' : ''}>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      {p.cover ? (
-                        <img
-                          src={assetUrl(p.cover)}
-                          alt=""
-                          className="h-9 w-9 rounded object-cover"
-                        />
-                      ) : (
-                        <div className="h-9 w-9 rounded bg-muted" />
-                      )}
+                      <ProductThumb cover={p.cover} />
                       <Link
                         to={`/admin/products/${p.id}`}
-                        className="font-medium hover:underline"
+                        className="line-clamp-2 font-medium hover:underline"
+                        title={p.name}
                       >
                         {p.name}
                       </Link>
@@ -180,19 +237,40 @@ export function AdminProductsPage() {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell>{p.category.name}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell className="truncate" title={p.category.name}>
+                    {p.category.name}
+                  </TableCell>
+                  <TableCell
+                    className="truncate text-sm text-muted-foreground"
+                    title={p.code}
+                  >
                     {p.code}
                   </TableCell>
                   {isAdmin && (
-                    <TableCell className="text-sm">{p.owner.name}</TableCell>
+                    <TableCell
+                      className="truncate text-sm"
+                      title={p.owner.name}
+                    >
+                      {p.owner.name}
+                    </TableCell>
                   )}
                   <TableCell className="text-right">{money(p.price)}</TableCell>
-                  <TableCell className="text-right">{p.quantity}</TableCell>
+                  <TableCell
+                    className={cn(
+                      'text-right',
+                      p.quantity <= LOW_STOCK && 'font-medium text-destructive',
+                    )}
+                  >
+                    {p.quantity}
+                  </TableCell>
                   <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Actions for ${p.name}`}
+                        >
                           <MoreVertical />
                         </Button>
                       </DropdownMenuTrigger>
@@ -222,10 +300,12 @@ export function AdminProductsPage() {
               {data && data.data.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={isAdmin ? 7 : 6}
+                    colSpan={columns}
                     className="py-12 text-center text-muted-foreground"
                   >
-                    No products.
+                    {filtered
+                      ? 'No products match your filters.'
+                      : 'No products yet.'}
                   </TableCell>
                 </TableRow>
               )}
@@ -235,7 +315,7 @@ export function AdminProductsPage() {
       </Card>
       {data && (
         <Pagination
-          page={data.page}
+          page={page}
           pageCount={data.pageCount}
           total={data.total}
           onPage={setPage}

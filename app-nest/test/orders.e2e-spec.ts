@@ -46,11 +46,16 @@ describe('Orders (e2e)', () => {
         .expect(201)
 
       expect(res.body).toHaveLength(2)
-      const suppliers = res.body.map((o: { supplier: { id: number } }) => o.supplier.id).sort()
-      expect(suppliers).toEqual([world.supplier1.id, world.supplier2.id].sort())
+      const suppliers = await ctx.prisma.order.findMany({
+        select: { supplierId: true },
+        orderBy: { supplierId: 'asc' },
+      })
+      expect(suppliers.map((o) => o.supplierId)).toEqual([world.supplier1.id, world.supplier2.id].sort((a, b) => a - b))
       for (const order of res.body) {
         expect(order.status).toBe(OrderStatus.PENDING)
         expect(order.code).toMatch(/^\d{3}-\d{5}$/)
+        expect(order).not.toHaveProperty('supplier')
+        expect(order).not.toHaveProperty('supplierId')
       }
 
       expect(await stockOf(world.productA.id)).toBe(97)
@@ -106,6 +111,10 @@ describe('Orders (e2e)', () => {
     it('shows the customer both of their orders', async () => {
       const res = await request(ctx.server).get('/api/orders').set('Authorization', asCustomer).expect(200)
       expect(res.body.data).toHaveLength(2)
+      for (const order of res.body.data) {
+        expect(order).not.toHaveProperty('supplier')
+        expect(order).not.toHaveProperty('supplierId')
+      }
     })
 
     it('shows an admin everything', async () => {
@@ -198,6 +207,41 @@ describe('Orders (e2e)', () => {
         .set('Authorization', asSupplier2)
         .send({ status: OrderStatus.PROCESSING })
         .expect(404)
+    })
+  })
+
+  // ─── demo payment ────────────────────────────────────────────────────────────
+
+  describe('POST /api/orders/:id/pay', () => {
+    const newOrder = (customerId: number, status?: OrderStatus) =>
+      createOrder(ctx.prisma, {
+        customerId,
+        supplierId: world.supplier1.id,
+        productId: world.productA.id,
+        quantity: 1,
+        unitPrice: 10,
+        status,
+      })
+    const pay = (id: number, as: string) => request(ctx.server).post(`/api/orders/${id}/pay`).set('Authorization', as)
+
+    it('marks the order PAID once and hides the supplier', async () => {
+      const order = await newOrder(world.customer.id)
+      const res = await pay(order.id, asCustomer).expect(200)
+      expect(res.body.paymentStatus).toBe('PAID')
+      expect(res.body).not.toHaveProperty('supplier')
+      await pay(order.id, asCustomer).expect(400)
+    })
+
+    it('rejects a cancelled order', async () => {
+      const order = await newOrder(world.customer.id, OrderStatus.CANCELLED)
+      await pay(order.id, asCustomer).expect(400)
+    })
+
+    it('hides the order of another customer and is closed to other roles', async () => {
+      const order = await newOrder(world.pendingCustomer.id)
+      await pay(order.id, asCustomer).expect(404)
+      await pay(order.id, asSupplier1).expect(403)
+      await pay(order.id, asAdmin).expect(403)
     })
   })
 

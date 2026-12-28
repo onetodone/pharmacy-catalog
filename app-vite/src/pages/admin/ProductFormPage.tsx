@@ -4,8 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { api, apiError, assetUrl } from '@/lib/api'
 import { useAuth } from '@/context/auth'
-import { useCategories, useManufacturers } from '@/lib/queries'
-import type { Paginated, Product, User } from '@/lib/types'
+import { useCategories, useManufacturers, useSuppliers } from '@/lib/queries'
+import type { Product } from '@/lib/types'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -55,16 +55,7 @@ export function ProductFormPage() {
   const categories = useCategories()
   const manufacturers = useManufacturers()
 
-  const suppliers = useQuery({
-    queryKey: ['suppliers'],
-    enabled: isAdmin,
-    queryFn: async () =>
-      (
-        await api.get<Paginated<User>>('/users', {
-          params: { role: 'SUPPLIER', pageSize: 100 },
-        })
-      ).data.data,
-  })
+  const suppliers = useSuppliers(isAdmin)
 
   const product = useQuery({
     queryKey: ['product', id],
@@ -130,7 +121,7 @@ export function ProductFormPage() {
   })
 
   return (
-    <div className="max-w-2xl">
+    <div>
       <Button asChild variant="ghost" size="sm" className="mb-4">
         <Link to="/admin/products">
           <ArrowLeft /> Back to products
@@ -138,162 +129,167 @@ export function ProductFormPage() {
       </Button>
       <PageHeader title={editing ? 'Edit product' : 'New product'} />
 
-      <Card>
-        <CardContent className="pt-6">
-          <form
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              save.mutate()
-            }}
-          >
-            <Field label="Name" className="sm:col-span-2">
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-              />
-            </Field>
-            <Field label="Code (SKU)">
-              <Input
-                value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value })}
-                required
-              />
-            </Field>
-            {isAdmin && (
-              <Field label="Supplier (owner)">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <Card>
+          <CardContent className="pt-6">
+            <form
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                save.mutate()
+              }}
+            >
+              <Field label="Name" className="sm:col-span-2">
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Code (SKU)">
+                <Input
+                  value={form.code}
+                  onChange={(e) => setForm({ ...form, code: e.target.value })}
+                  required
+                />
+              </Field>
+              {isAdmin && (
+                <Field label="Supplier (owner)">
+                  <Select
+                    value={form.ownerId}
+                    onValueChange={(v) => setForm({ ...form, ownerId: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select supplier" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {suppliers.data?.map((s) => (
+                        <SelectItem key={s.id} value={String(s.id)}>
+                          {s.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              <Field label="Category">
                 <Select
-                  value={form.ownerId}
-                  onValueChange={(v) => setForm({ ...form, ownerId: v })}
+                  value={form.categoryId}
+                  onValueChange={(v) => setForm({ ...form, categoryId: v })}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select supplier" />
+                    <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {suppliers.data?.map((s) => (
-                      <SelectItem key={s.id} value={String(s.id)}>
-                        {s.name}
+                    {categories.data?.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </Field>
-            )}
-            <Field label="Category">
-              <Select
-                value={form.categoryId}
-                onValueChange={(v) => setForm({ ...form, categoryId: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.data?.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="Manufacturer">
-              <Select
-                value={form.manufacturerId}
-                onValueChange={(v) => setForm({ ...form, manufacturerId: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select manufacturer" />
-                </SelectTrigger>
-                <SelectContent>
-                  {manufacturers.data?.map((m) => (
-                    <SelectItem key={m.id} value={String(m.id)}>
-                      {m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="Price (USD)">
-              <Input
-                type="number"
-                step="0.01"
-                min="1"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: e.target.value })}
-                required
-              />
-            </Field>
-            <Field label="Quantity in stock">
-              <Input
-                type="number"
-                min="0"
-                value={form.quantity}
-                onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                required
-              />
-            </Field>
-            <Field label="Description" className="sm:col-span-2">
-              <Textarea
-                rows={4}
-                value={form.description}
-                onChange={(e) =>
-                  setForm({ ...form, description: e.target.value })
-                }
-                required
-              />
-            </Field>
-            <div className="sm:col-span-2">
-              <Button type="submit" disabled={save.isPending}>
-                {editing ? 'Save changes' : 'Create product'}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {editing && (
-        <Card className="mt-6">
-          <CardHeader>
-            <CardTitle className="text-base">Cover image</CardTitle>
-          </CardHeader>
-          <CardContent className="flex items-center gap-4">
-            {product.data?.cover ? (
-              <img
-                src={assetUrl(product.data.cover)}
-                alt=""
-                className="h-24 w-24 rounded-md object-cover"
-              />
-            ) : (
-              <div className="flex h-24 w-24 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
-                No image
+              <Field label="Manufacturer">
+                <Select
+                  value={form.manufacturerId}
+                  onValueChange={(v) => setForm({ ...form, manufacturerId: v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select manufacturer" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {manufacturers.data?.map((m) => (
+                      <SelectItem key={m.id} value={String(m.id)}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Price (USD)">
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Quantity in stock">
+                <Input
+                  type="number"
+                  min="0"
+                  value={form.quantity}
+                  onChange={(e) =>
+                    setForm({ ...form, quantity: e.target.value })
+                  }
+                  required
+                />
+              </Field>
+              <Field label="Description" className="sm:col-span-2">
+                <Textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) =>
+                    setForm({ ...form, description: e.target.value })
+                  }
+                  required
+                />
+              </Field>
+              <div className="sm:col-span-2">
+                <Button type="submit" disabled={save.isPending}>
+                  {editing ? 'Save changes' : 'Create product'}
+                </Button>
               </div>
-            )}
-            <div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) uploadCover.mutate(file)
-                }}
-              />
-              <Button
-                variant="outline"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploadCover.isPending}
-              >
-                {uploadCover.isPending ? 'Uploading…' : 'Upload image'}
-              </Button>
-              <p className="mt-1 text-xs text-muted-foreground">
-                PNG / JPEG / WEBP, up to 2 MB.
-              </p>
-            </div>
+            </form>
           </CardContent>
         </Card>
-      )}
+
+        {editing && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Cover image</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {product.data?.cover ? (
+                <img
+                  src={assetUrl(product.data.cover)}
+                  alt=""
+                  className="aspect-square w-full rounded-md border bg-white object-contain p-2"
+                />
+              ) : (
+                <div className="flex aspect-square w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                  No image
+                </div>
+              )}
+              <div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) uploadCover.mutate(file)
+                  }}
+                />
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploadCover.isPending}
+                >
+                  {uploadCover.isPending ? 'Uploading…' : 'Upload image'}
+                </Button>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  PNG / JPEG / WEBP, up to 2 MB.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </div>
     </div>
   )
 }

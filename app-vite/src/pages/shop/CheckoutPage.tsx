@@ -1,15 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { api, apiError } from '@/lib/api'
-import { useCart, type CartLine } from '@/lib/cart'
+import { useCart } from '@/lib/cart'
 import { money } from '@/lib/format'
-import type { Order } from '@/lib/types'
+import type { CustomerOrder } from '@/lib/types'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { toast } from '@/components/ui/sonner'
 
 export function CheckoutPage() {
@@ -17,19 +17,9 @@ export function CheckoutPage() {
   const navigate = useNavigate()
   const [note, setNote] = useState('')
 
-  const groups = useMemo(() => {
-    const map = new Map<number, { name: string; lines: CartLine[] }>()
-    for (const l of lines) {
-      const g = map.get(l.supplierId) ?? { name: l.supplierName, lines: [] }
-      g.lines.push(l)
-      map.set(l.supplierId, g)
-    }
-    return [...map.values()]
-  }, [lines])
-
   const checkout = useMutation({
     mutationFn: async () => {
-      const { data } = await api.post<Order[]>('/orders/checkout', {
+      const { data } = await api.post<CustomerOrder[]>('/orders/checkout', {
         items: lines.map((l) => ({
           productId: l.productId,
           quantity: l.quantity,
@@ -54,30 +44,26 @@ export function CheckoutPage() {
     <div>
       <PageHeader
         title="Checkout"
-        description="One order is created per supplier. Review the details and place your order."
+        description="Review the details and place your order. It may be split into several shipments, each with its own order number."
       />
-      <div className="space-y-4">
-        {groups.map((g, i) => (
-          <Card key={i}>
-            <CardHeader>
-              <CardTitle className="text-base">{g.name}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              {g.lines.map((l) => (
-                <div key={l.productId} className="flex justify-between text-sm">
-                  <span>
-                    {l.name}{' '}
-                    <span className="text-muted-foreground">
-                      × {l.quantity}
-                    </span>
-                  </span>
-                  <span>{money(l.price * l.quantity)}</span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <Card>
+        <CardContent className="space-y-2 p-6">
+          {lines.map((l) => (
+            <div
+              key={l.productId}
+              className="flex justify-between gap-4 text-sm"
+            >
+              <span>
+                {l.name}{' '}
+                <span className="text-muted-foreground">× {l.quantity}</span>
+              </span>
+              <span className="whitespace-nowrap">
+                {money(l.price * l.quantity)}
+              </span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
 
       <div className="mt-6 space-y-2">
         <Label htmlFor="note">Order note (optional)</Label>
@@ -86,6 +72,7 @@ export function CheckoutPage() {
           value={note}
           onChange={(e) => setNote(e.target.value)}
           rows={3}
+          maxLength={1000}
         />
       </div>
 

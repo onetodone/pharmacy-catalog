@@ -26,6 +26,11 @@ export class ListProductsDto extends PaginationDto {
   @IsOptional()
   @Type(() => Boolean)
   @IsBoolean()
+  lowStock?: boolean
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
   includeArchived?: boolean
 }
 
