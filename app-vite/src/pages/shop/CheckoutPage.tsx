@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { api, apiError } from '@/lib/api'
 import { useCart } from '@/lib/cart'
@@ -14,7 +14,6 @@ import { toast } from '@/components/ui/sonner'
 
 export function CheckoutPage() {
   const { lines, totalPrice, clear } = useCart()
-  const navigate = useNavigate()
   const [note, setNote] = useState('')
 
   const checkout = useMutation({
@@ -33,12 +32,15 @@ export function CheckoutPage() {
       toast.success(
         `${orders.length} order${orders.length === 1 ? '' : 's'} placed`,
       )
-      navigate('/orders')
     },
     onError: (err) => toast.error(apiError(err, 'Checkout failed')),
   })
 
-  if (lines.length === 0) return <Navigate to="/cart" replace />
+  // A successful checkout empties the cart, so an empty cart after submitting
+  // means the order is placed.
+  if (lines.length === 0) {
+    return <Navigate to={checkout.isIdle ? '/cart' : '/orders'} replace />
+  }
 
   return (
     <div>
