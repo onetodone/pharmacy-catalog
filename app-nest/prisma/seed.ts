@@ -111,12 +111,17 @@ async function main() {
     'Vitamins & Supplements',
     'Cardiovascular',
     'Dermatology',
+    'Allergy',
     'First Aid',
-  ]
+  ] as const
   const manufacturerNames = ['Bayer', 'Pfizer', 'Novartis', 'Sandoz', 'Teva', 'GlaxoSmithKline']
 
-  const categories = await Promise.all(
-    categoryNames.map((name) => prisma.category.upsert({ where: { name }, update: {}, create: { name } })),
+  const categoryIds = new Map(
+    (
+      await Promise.all(
+        categoryNames.map((name) => prisma.category.upsert({ where: { name }, update: {}, create: { name } })),
+      )
+    ).map((c) => [c.name, c.id]),
   )
   const manufacturers = await Promise.all(
     manufacturerNames.map((name) => prisma.manufacturer.upsert({ where: { name }, update: {}, create: { name } })),
@@ -124,31 +129,31 @@ async function main() {
 
   // --- Products ---------------------------------------------------------
   const pick = <T>(arr: T[], i: number) => arr[i % arr.length]
-  const productSpecs: Array<{ name: string; price: number; qty: number }> = [
-    { name: 'Ibuprofen 200mg (100 tabs)', price: 8.5, qty: 320 },
-    { name: 'Paracetamol 500mg (50 tabs)', price: 5.2, qty: 540 },
-    { name: 'Amoxicillin 500mg (21 caps)', price: 14.9, qty: 120 },
-    { name: 'Azithromycin 250mg (6 tabs)', price: 19.75, qty: 0 },
-    { name: 'Vitamin D3 2000IU (90 caps)', price: 11.3, qty: 260 },
-    { name: 'Vitamin C 1000mg (60 tabs)', price: 9.1, qty: 400 },
-    { name: 'Omega-3 Fish Oil (120 caps)', price: 17.4, qty: 150 },
-    { name: 'Atorvastatin 20mg (30 tabs)', price: 22.6, qty: 90 },
-    { name: 'Amlodipine 5mg (30 tabs)', price: 12.0, qty: 110 },
-    { name: 'Hydrocortisone Cream 1% (30g)', price: 6.75, qty: 210 },
-    { name: 'Antiseptic Wound Spray (100ml)', price: 7.9, qty: 175 },
-    { name: 'Adhesive Bandages (Box of 100)', price: 4.25, qty: 600 },
-    { name: 'Aspirin 100mg (100 tabs)', price: 6.4, qty: 380 },
-    { name: 'Cephalexin 500mg (20 caps)', price: 16.2, qty: 60 },
-    { name: 'Magnesium Citrate (100 tabs)', price: 10.5, qty: 240 },
-    { name: 'Metoprolol 50mg (30 tabs)', price: 13.8, qty: 0 },
-    { name: 'Salicylic Acid Gel 2% (40g)', price: 8.95, qty: 130 },
-    { name: 'Sterile Gauze Pads (25 pack)', price: 5.6, qty: 300 },
-    { name: 'Loratadine 10mg (30 tabs)', price: 7.15, qty: 260 },
-    { name: 'Ciprofloxacin 500mg (14 tabs)', price: 18.4, qty: 75 },
-    { name: 'Zinc 50mg (100 tabs)', price: 8.2, qty: 190 },
-    { name: 'Losartan 50mg (30 tabs)', price: 15.5, qty: 95 },
-    { name: 'Calamine Lotion (120ml)', price: 5.95, qty: 160 },
-    { name: 'Instant Cold Pack (10 pack)', price: 9.4, qty: 140 },
+  const productSpecs: Array<{ name: string; category: (typeof categoryNames)[number]; price: number; qty: number }> = [
+    { name: 'Ibuprofen 200mg (100 tabs)', category: 'Analgesics', price: 8.5, qty: 320 },
+    { name: 'Paracetamol 500mg (50 tabs)', category: 'Analgesics', price: 5.2, qty: 540 },
+    { name: 'Amoxicillin 500mg (21 caps)', category: 'Antibiotics', price: 14.9, qty: 120 },
+    { name: 'Azithromycin 250mg (6 tabs)', category: 'Antibiotics', price: 19.75, qty: 0 },
+    { name: 'Vitamin D3 2000IU (90 caps)', category: 'Vitamins & Supplements', price: 11.3, qty: 260 },
+    { name: 'Vitamin C 1000mg (60 tabs)', category: 'Vitamins & Supplements', price: 9.1, qty: 400 },
+    { name: 'Omega-3 Fish Oil (120 caps)', category: 'Vitamins & Supplements', price: 17.4, qty: 150 },
+    { name: 'Atorvastatin 20mg (30 tabs)', category: 'Cardiovascular', price: 22.6, qty: 90 },
+    { name: 'Amlodipine 5mg (30 tabs)', category: 'Cardiovascular', price: 12.0, qty: 110 },
+    { name: 'Hydrocortisone Cream 1% (30g)', category: 'Dermatology', price: 6.75, qty: 210 },
+    { name: 'Antiseptic Wound Spray (100ml)', category: 'First Aid', price: 7.9, qty: 175 },
+    { name: 'Adhesive Bandages (Box of 100)', category: 'First Aid', price: 4.25, qty: 600 },
+    { name: 'Aspirin 100mg (100 tabs)', category: 'Analgesics', price: 6.4, qty: 380 },
+    { name: 'Cephalexin 500mg (20 caps)', category: 'Antibiotics', price: 16.2, qty: 60 },
+    { name: 'Magnesium Citrate (100 tabs)', category: 'Vitamins & Supplements', price: 10.5, qty: 240 },
+    { name: 'Metoprolol 50mg (30 tabs)', category: 'Cardiovascular', price: 13.8, qty: 0 },
+    { name: 'Salicylic Acid Gel 2% (40g)', category: 'Dermatology', price: 8.95, qty: 130 },
+    { name: 'Sterile Gauze Pads (25 pack)', category: 'First Aid', price: 5.6, qty: 300 },
+    { name: 'Loratadine 10mg (30 tabs)', category: 'Allergy', price: 7.15, qty: 260 },
+    { name: 'Ciprofloxacin 500mg (14 tabs)', category: 'Antibiotics', price: 18.4, qty: 75 },
+    { name: 'Zinc 50mg (100 tabs)', category: 'Vitamins & Supplements', price: 8.2, qty: 190 },
+    { name: 'Losartan 50mg (30 tabs)', category: 'Cardiovascular', price: 15.5, qty: 95 },
+    { name: 'Calamine Lotion (120ml)', category: 'Dermatology', price: 5.95, qty: 160 },
+    { name: 'Instant Cold Pack (10 pack)', category: 'First Aid', price: 9.4, qty: 140 },
   ]
 
   const existingProducts = await prisma.product.count()
@@ -165,7 +170,7 @@ async function main() {
             price: spec.price,
             quantity: spec.qty,
             description: `${spec.name}. Wholesale pharmacy stock supplied by ${owner.name}.`,
-            categoryId: pick(categories, i).id,
+            categoryId: categoryIds.get(spec.category)!,
             manufacturerId: pick(manufacturers, i).id,
             ownerId: owner.id,
           },
