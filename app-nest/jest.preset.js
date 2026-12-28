@@ -5,7 +5,8 @@
 // (still CJS) `require()`s it — Jest's runtime can't bridge that on Node < 24.
 // SWC recompiles the @nestjs packages (and specs) down to CommonJS, including
 // `import.meta` and dynamic import, so the whole run stays CJS. The @nestjs
-// scope is whitelisted out of transformIgnorePatterns for that reason.
+// scope is whitelisted out of transformIgnorePatterns for that reason, and so
+// are the ESM-only dependencies of pdfkit.
 
 const swcTransform = [
   '@swc/jest',
@@ -22,9 +23,22 @@ const swcTransform = [
   },
 ]
 
+const esmPackages = [
+  '@nestjs[/+]',
+  '@noble[/+]',
+  'brotli@',
+  'dfa@',
+  'fontkit@',
+  'linebreak@',
+  'png-js@',
+  'restructure@',
+  'unicode-properties@',
+  'unicode-trie@',
+]
+
 module.exports = {
   moduleFileExtensions: ['js', 'json', 'ts'],
   transform: { '^.+\\.m?[tj]sx?$': swcTransform },
-  transformIgnorePatterns: ['^(?!.*/@nestjs[/+]).*/node_modules/'],
+  transformIgnorePatterns: [`^(?!.*/(${esmPackages.join('|')})).*/node_modules/`],
   testEnvironment: 'node',
 }

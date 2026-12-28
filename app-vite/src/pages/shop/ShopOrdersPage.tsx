@@ -5,12 +5,14 @@ import { api } from '@/lib/api'
 import { dateTime, money } from '@/lib/format'
 import { useListParams } from '@/lib/list-params'
 import { ORDER_STATUSES, PAYMENT_STATUSES, isPayable } from '@/lib/orders'
+import { hasInvoice } from '@/lib/invoices'
 import type { Paginated, Purchase } from '@/lib/types'
 import { FilterSelect } from '@/components/FilterSelect'
 import { PageHeader } from '@/components/PageHeader'
 import { PageNav, PageSizeSelect } from '@/components/Pagination'
 import { PayOrderDialog } from '@/components/PayOrderDialog'
 import { SearchInput } from '@/components/SearchInput'
+import { InvoiceButton } from '@/components/InvoiceButton'
 import { ShipmentActions } from '@/components/ShipmentActions'
 import { ShipmentList } from '@/components/ShipmentList'
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/badges'
@@ -182,6 +184,9 @@ export function ShopOrdersPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
+                          {hasInvoice(order) && (
+                            <InvoiceButton purchase={order} />
+                          )}
                           {isPayable(order) && (
                             <Button size="sm" onClick={() => setPaying(order)}>
                               <CreditCard /> Pay now

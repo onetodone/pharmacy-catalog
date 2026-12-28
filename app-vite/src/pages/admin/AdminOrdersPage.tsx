@@ -20,6 +20,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { PageSizeSelect, Pagination } from '@/components/Pagination'
 import { SearchInput } from '@/components/SearchInput'
 import { StatusSelect } from '@/components/StatusSelect'
+import { InvoiceButton } from '@/components/InvoiceButton'
 import { OrderItems } from '@/components/OrderItems'
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/badges'
 import { Button } from '@/components/ui/button'
@@ -130,15 +131,15 @@ export function AdminOrdersPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="w-11" />
-                <TableHead className="w-32">Order</TableHead>
+                <TableHead className="w-28">Order</TableHead>
                 <TableHead>
                   {isAdmin ? 'Customer / Supplier' : 'Customer'}
                 </TableHead>
-                <TableHead className="w-44">Date</TableHead>
+                <TableHead className="w-40">Date</TableHead>
                 <TableHead className="w-36">Payment</TableHead>
                 <TableHead className="w-40">Status</TableHead>
-                <TableHead className="w-36 text-right">Total</TableHead>
-                {isAdmin && <TableHead className="w-16" />}
+                <TableHead className="w-28 text-right">Total</TableHead>
+                {isAdmin && <TableHead className="w-24" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -245,7 +246,10 @@ export function AdminOrdersPage() {
                         {money(order.totalPrice)}
                       </TableCell>
                       {isAdmin && (
-                        <TableCell className="text-right">
+                        <TableCell className="text-right whitespace-nowrap">
+                          {order.purchase && !continued && (
+                            <InvoiceButton purchase={order.purchase} />
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"

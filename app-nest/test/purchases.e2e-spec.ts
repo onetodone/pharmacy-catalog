@@ -148,4 +148,38 @@ describe('Purchases (e2e)', () => {
     await get(other.purchaseId, asSupplier1).expect(403)
     await pay(other.purchaseId, asAdmin).expect(403)
   })
+
+  describe('GET /api/purchases/:id/invoice', () => {
+    const invoice = (id: number, as: string) =>
+      request(ctx.server).get(`/api/purchases/${id}/invoice`).set('Authorization', as)
+
+    it('gives the customer and an admin one PDF for the whole order', async () => {
+      const id = await checkout()
+      for (const as of [asCustomer, asAdmin]) {
+        const res = await invoice(id, as).buffer(true).expect(200)
+        expect(res.headers['content-type']).toBe('application/pdf')
+        expect(res.headers['content-disposition']).toBe('attachment; filename="INV-00001.pdf"')
+        expect(res.body.subarray(0, 5).toString()).toBe('%PDF-')
+      }
+    })
+
+    it('is closed to suppliers and hides the order of another customer', async () => {
+      const other = await createOrder(ctx.prisma, {
+        customerId: world.pendingCustomer.id,
+        supplierId: world.supplier1.id,
+        productId: world.productA.id,
+        quantity: 1,
+        unitPrice: 10,
+      })
+      await invoice(other.purchaseId, asSupplier1).expect(403)
+      await invoice(other.purchaseId, asCustomer).expect(404)
+    })
+
+    it('rejects an order cancelled before payment', async () => {
+      const id = await checkout()
+      const { shipments } = (await get(id, asCustomer).expect(200)).body
+      for (const shipment of shipments) await move(shipment.id, asCustomer, OrderStatus.CANCELLED).expect(200)
+      await invoice(id, asCustomer).expect(400)
+    })
+  })
 })

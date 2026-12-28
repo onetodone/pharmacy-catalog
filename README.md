@@ -166,7 +166,7 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 | `manufacturers` | `GET` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `products` | `GET` (list, filtered + paginated), `GET /:id`, `POST`, `PATCH /:id`, `DELETE /:id`, `POST /:id/cover` (multipart) | list/detail scoped by role · write: ADMIN + SUPPLIER (own) |
 | `orders` | `POST /orders/checkout`, `GET`, `GET /:id`, `POST /:id/pay` (pays the whole purchase, CUSTOMER), `PATCH /:id/status`, `PATCH /:id/payment-status` (whole purchase, ADMIN), `DELETE /:id` | scoped by role (see below) |
-| `purchases` | `GET`, `GET /:id`, `POST /:id/pay` (demo payment) | CUSTOMER (own) |
+| `purchases` | `GET`, `GET /:id`, `POST /:id/pay` (demo payment), `GET /:id/invoice` (PDF) | CUSTOMER (own) · invoice: also ADMIN |
 | `payouts` | `GET`, `GET /summary` · `POST /orders/:id/pay`, `POST /orders/:id/undo`, `POST /suppliers/:id/pay` | read: ADMIN + SUPPLIER (own) · write: ADMIN |
 | `posts` | `GET`, `GET /:id` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `stats` | `GET /stats/overview` (dashboard aggregates) | ADMIN + SUPPLIER (own scope) |
@@ -190,6 +190,7 @@ responses for a `CUSTOMER` carry no supplier fields (`owner`, `ownerId`, `suppli
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | refresh-token / session lifetime |
 | `MIN_ORDER_TOTAL` | `0` | minimum total (USD) of each supplier's part, enforced at checkout; `0` disables it. |
+| `COMPANY_NAME`, `COMPANY_ADDRESS`, `COMPANY_TAX_ID`, `COMPANY_EMAIL` | *(fictional company)* | seller details printed on invoices |
 | `THROTTLE_TTL` | `60000` | rate-limit window for `/api/auth`, in milliseconds |
 | `THROTTLE_LIMIT` | `10` | login + register requests per window per IP |
 | `REFRESH_THROTTLE_LIMIT` | `60` | session refresh requests per window per IP |
@@ -310,6 +311,9 @@ pnpm --filter ./app-vite typecheck    # tsc -b
 - **Refunds** are recorded, not paid out: cancelling an order of a paid purchase sets its
   `refundedAt`. An order cancelled before the payment is not covered by it and cannot be reopened
   while the purchase is paid.
+- **Invoices**: the company issues one PDF invoice per purchase (`INV-NNNNN`, numbered after the
+  order) that never mentions suppliers. It is generated on request and shows the current payment
+  state; orders cancelled after the payment are listed as refunded.
 - **Payouts**: the customer pays the company, and the company owes each supplier the full total of
   their order from the moment the purchase is `PAID` until the payout is recorded. No money is
   transferred. An admin pays one order or everything due to a supplier; the latter is refused when
@@ -373,7 +377,7 @@ Root (`package.json`) — run across the whole workspace:
 - [ ] Payment gateway integration (customer payment is a demo stub).
 - [ ] Order-level ticketing / customer ↔ supplier messaging.
 - [ ] Transactional email (order confirmations, status changes).
-- [ ] PDF invoices / packing slips, barcode generation.
+- [ ] Packing slips, barcode generation.
 - [ ] Platform settings screen, scheduled jobs (cron).
 - [ ] Staff sub-users (delegated accounts under a supplier / customer).
 
