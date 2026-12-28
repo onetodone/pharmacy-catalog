@@ -150,7 +150,11 @@ export function AdminOrdersPage() {
                     </TableCell>
                   </TableRow>
                 ))}
-              {data?.data.map((order) => {
+              {data?.data.map((order, i, rows) => {
+                // The payment covers the whole purchase, so only its first row edits it.
+                const continued =
+                  !!order.purchase &&
+                  rows[i - 1]?.purchase?.id === order.purchase.id
                 const next = allowedNextStatuses(user!.role, order.status)
                 return (
                   <Fragment key={order.id}>
@@ -171,7 +175,12 @@ export function AdminOrdersPage() {
                         </button>
                       </TableCell>
                       <TableCell className="font-medium">
-                        {order.code}
+                        {order.purchase?.code ?? order.code}
+                        {order.purchase && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {order.code}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-sm">
                         <div className="truncate" title={order.customer.name}>
@@ -190,19 +199,27 @@ export function AdminOrdersPage() {
                         {dateTime(order.createdAt)}
                       </TableCell>
                       <TableCell>
-                        <StatusSelect
-                          label={`Payment status of order ${order.code}`}
-                          value={order.paymentStatus}
-                          options={PAYMENT_STATUSES}
-                          renderBadge={(s) => <PaymentStatusBadge status={s} />}
-                          disabled={updatePayment.isPending}
-                          onChange={(paymentStatus) =>
-                            updatePayment.mutate({
-                              id: order.id,
-                              paymentStatus,
-                            })
-                          }
-                        />
+                        {isAdmin && !continued ? (
+                          <StatusSelect
+                            label={`Payment status of order ${order.purchase?.code}`}
+                            value={order.paymentStatus}
+                            options={PAYMENT_STATUSES}
+                            renderBadge={(s) => (
+                              <PaymentStatusBadge status={s} />
+                            )}
+                            disabled={updatePayment.isPending}
+                            onChange={(paymentStatus) =>
+                              updatePayment.mutate({
+                                id: order.id,
+                                paymentStatus,
+                              })
+                            }
+                          />
+                        ) : (
+                          <div className="px-[7px]">
+                            <PaymentStatusBadge status={order.paymentStatus} />
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         {next.length > 0 ? (

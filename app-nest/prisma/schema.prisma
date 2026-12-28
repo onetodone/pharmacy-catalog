@@ -1,6 +1,6 @@
-// Simplified schema for the Pharmacy Catalog rewrite.
 // Multi-vendor shop: ADMIN runs the platform, SUPPLIER owns products and fulfils
-// orders, CUSTOMER browses the catalog and checks out (one order per supplier).
+// orders, CUSTOMER browses the catalog and checks out. A checkout is one Purchase
+// for the customer, holding one Order per supplier.
 
 generator client {
   provider = "prisma-client-js"
@@ -32,14 +32,14 @@ enum PaymentStatus {
 }
 
 model User {
-  id           Int      @id @default(autoincrement())
-  login        String   @unique
-  email        String   @unique
+  id           Int     @id @default(autoincrement())
+  login        String  @unique
+  email        String  @unique
   name         String
   passwordHash String
-  role         Role     @default(CUSTOMER)
-  approved     Boolean  @default(false) // customer self-signup waits for admin approval
-  banned       Boolean  @default(false)
+  role         Role    @default(CUSTOMER)
+  approved     Boolean @default(false) // customer self-signup waits for admin approval
+  banned       Boolean @default(false)
   avatar       String?
 
   // Customer profile fields (only meaningful for CUSTOMER).
@@ -51,9 +51,10 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  ownedProducts  Product[] @relation("ProductOwner")
-  customerOrders Order[]   @relation("CustomerOrders")
-  supplierOrders Order[]   @relation("SupplierOrders")
+  ownedProducts  Product[]  @relation("ProductOwner")
+  customerOrders Order[]    @relation("CustomerOrders")
+  supplierOrders Order[]    @relation("SupplierOrders")
+  purchases      Purchase[]
   posts          Post[]
   sessions       Session[]
 
@@ -120,22 +121,42 @@ model Product {
   @@map("products")
 }
 
-model Order {
+// What the customer places and pays for.
+model Purchase {
   id            Int           @id @default(autoincrement())
-  code          String        @unique // "SSS-NNNNN" -> supplierId(3) + counter(5)
+  code          String        @unique // "ORD-NNNNN" -> counter(5)
   customerId    Int
-  supplierId    Int
-  status        OrderStatus   @default(PENDING)
   paymentStatus PaymentStatus @default(UNPAID)
-  totalPrice    Decimal       @db.Decimal(10, 2)
   note          String        @default("")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
+  customer User    @relation(fields: [customerId], references: [id])
+  orders   Order[]
+
+  @@index([customerId])
+  @@map("purchases")
+}
+
+// The part of a purchase that one supplier fulfils.
+model Order {
+  id         Int         @id @default(autoincrement())
+  code       String      @unique // "SSS-NNNNN" -> supplierId(3) + counter(5)
+  purchaseId Int
+  customerId Int
+  supplierId Int
+  status     OrderStatus @default(PENDING)
+  totalPrice Decimal     @db.Decimal(10, 2)
+  refundedAt DateTime? // set when the order is cancelled after the purchase was paid
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  purchase Purchase    @relation(fields: [purchaseId], references: [id])
   customer User        @relation("CustomerOrders", fields: [customerId], references: [id])
   supplier User        @relation("SupplierOrders", fields: [supplierId], references: [id])
   items    OrderItem[]
 
+  @@index([purchaseId])
   @@index([customerId])
   @@index([supplierId])
   @@map("orders")

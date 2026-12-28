@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
-import { OrderStatus, PaymentStatus, Prisma, Role } from '@prisma/client'
+import { OrderStatus, PaymentStatus, Prisma, Product, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthUser } from '../common/auth-user'
 import { paginate } from '../common/dto/pagination.dto'
 import { omit } from '../common/omit'
+import { lockPurchase } from '../purchases/purchase-lock'
+import { PurchasesService } from '../purchases/purchases.service'
 import { CheckoutDto, ListOrdersDto } from './dto/order.dto'
 import { allowedNextStatuses } from './order-status'
 
@@ -13,15 +16,17 @@ const orderInclude = {
   },
   customer: { select: { id: true, name: true, email: true } },
   supplier: { select: { id: true, name: true, email: true } },
+  purchase: { select: { id: true, code: true, paymentStatus: true, note: true } },
 } satisfies Prisma.OrderInclude
 
 type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>
 
-const PAYABLE_STATUSES: PaymentStatus[] = [PaymentStatus.UNPAID, PaymentStatus.DECLINED]
-
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly purchases: PurchasesService,
+  ) {}
 
   private get minOrderTotal(): number {
     return Number(process.env.MIN_ORDER_TOTAL ?? 0)
@@ -42,16 +47,11 @@ export class OrdersService {
       throw new BadRequestException('One or more products are no longer available')
     }
 
-    let grandTotal = 0
     for (const product of products) {
       const qty = merged.get(product.id)!
       if (product.quantity < qty) {
         throw new BadRequestException(`"${product.name}" only has ${product.quantity} left in stock`)
       }
-      grandTotal += Number(product.price) * qty
-    }
-    if (grandTotal < this.minOrderTotal) {
-      throw new BadRequestException(`The minimum order total is $${this.minOrderTotal.toFixed(2)}`)
     }
 
     // Group by supplier (product.ownerId) -> one order per supplier.
@@ -61,8 +61,28 @@ export class OrdersService {
       list.push(product)
       bySupplier.set(product.ownerId, list)
     }
+    for (const supplierProducts of bySupplier.values()) {
+      const total = supplierProducts.reduce((sum, p) => sum + Number(p.price) * merged.get(p.id)!, 0)
+      if (total < this.minOrderTotal) {
+        // The customer does not know the suppliers, so the message names the products.
+        throw new BadRequestException(
+          `The minimum order total is $${this.minOrderTotal.toFixed(2)} for products shipped together: ` +
+            supplierProducts.map((p) => p.name).join(', '),
+        )
+      }
+    }
 
     const createdIds = await this.prisma.$transaction(async (tx) => {
+      await this.reserveStock(tx, products, merged)
+
+      const purchase = await tx.purchase.create({
+        data: { code: randomUUID(), customerId: user.id, note: dto.note ?? '' },
+      })
+      await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { code: `ORD-${String(purchase.id).padStart(5, '0')}` },
+      })
+
       const ids: number[] = []
       for (const [supplierId, supplierProducts] of bySupplier) {
         const items = supplierProducts.map((product) => {
@@ -79,13 +99,12 @@ export class OrdersService {
 
         const order = await tx.order.create({
           data: {
-            code: `TMP-${supplierId}-${Date.now()}`,
+            code: randomUUID(),
+            purchaseId: purchase.id,
             customerId: user.id,
             supplierId,
             status: OrderStatus.PENDING,
-            paymentStatus: PaymentStatus.UNPAID,
             totalPrice: Number(orderTotal.toFixed(2)),
-            note: dto.note ?? '',
             items: { create: items },
           },
         })
@@ -98,12 +117,6 @@ export class OrdersService {
           },
         })
 
-        for (const item of items) {
-          await tx.product.update({
-            where: { id: item.productId },
-            data: { quantity: { decrement: item.quantity } },
-          })
-        }
         ids.push(order.id)
       }
       return ids
@@ -122,14 +135,18 @@ export class OrdersService {
     if (user.role === Role.SUPPLIER) where.supplierId = user.id
     if (user.role === Role.CUSTOMER) where.customerId = user.id
     if (dto.status) where.status = dto.status
-    if (dto.paymentStatus) where.paymentStatus = dto.paymentStatus
-    if (dto.search) where.code = { contains: dto.search, mode: 'insensitive' }
+    if (dto.paymentStatus) where.purchase = { paymentStatus: dto.paymentStatus }
+    if (dto.search) {
+      const code = { contains: dto.search, mode: 'insensitive' } as const
+      if (user.role === Role.SUPPLIER) where.code = code
+      else where.OR = [{ code }, { purchase: { code } }]
+    }
 
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.order.findMany({
         where,
         include: orderInclude,
-        orderBy: { id: 'desc' },
+        orderBy: [{ purchaseId: 'desc' }, { id: 'asc' }],
         skip: (dto.page - 1) * dto.pageSize,
         take: dto.pageSize,
       }),
@@ -149,16 +166,38 @@ export class OrdersService {
     return this.present(user, order)
   }
 
+  /**
+   * Cancelling returns the stock and, on a paid purchase, records a refund.
+   * Reopening a cancelled order takes the stock again and withdraws the refund.
+   */
   async updateStatus(user: AuthUser, id: number, next: OrderStatus) {
-    const order = await this.prisma.order.findUnique({ where: { id }, include: { items: true } })
-    if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
-
-    if (!allowedNextStatuses(user.role, order.status).includes(next)) {
-      throw new ForbiddenException(`Cannot move an order from ${order.status} to ${next}`)
-    }
+    const { purchaseId } = await this.getVisible(user, id)
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const { paymentStatus } = await lockPurchase(tx, purchaseId)
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id },
+        include: { items: { orderBy: { productId: 'asc' }, include: { product: true } } },
+      })
+      if (!allowedNextStatuses(user.role, order.status).includes(next)) {
+        throw new ForbiddenException(`Cannot move an order from ${order.status} to ${next}`)
+      }
+
+      const paid = paymentStatus === PaymentStatus.PAID
+      let refundedAt = order.refundedAt
+      if (order.status === OrderStatus.CANCELLED) {
+        if (paid && !order.refundedAt) {
+          throw new BadRequestException('This order was cancelled before the payment and is not covered by it')
+        }
+        await this.reserveStock(
+          tx,
+          order.items.map((item) => item.product),
+          new Map(order.items.map((item) => [item.productId, item.quantity])),
+        )
+        refundedAt = null
+      }
       if (next === OrderStatus.CANCELLED) {
+        if (paid) refundedAt = new Date()
         for (const item of order.items) {
           await tx.product.update({
             where: { id: item.productId },
@@ -166,52 +205,74 @@ export class OrdersService {
           })
         }
       }
-      return tx.order.update({ where: { id }, data: { status: next }, include: orderInclude })
+      return tx.order.update({
+        where: { id },
+        data: { status: next, refundedAt },
+        include: orderInclude,
+      })
     })
     return this.present(user, updated)
   }
 
-  /**
-   * Demo payment: marks the customer's order as paid without charging anything.
-   * The status conditions live in the update itself, so a concurrent cancel or
-   * second payment cannot slip in between the check and the write.
-   */
+  /** Pays the whole purchase the order belongs to. */
   async pay(user: AuthUser, id: number) {
-    const order = await this.prisma.order.findUnique({ where: { id } })
-    if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
-
-    const { count } = await this.prisma.order.updateMany({
-      where: { id, status: { not: OrderStatus.CANCELLED }, paymentStatus: { in: PAYABLE_STATUSES } },
-      data: { paymentStatus: PaymentStatus.PAID },
-    })
-    if (count === 0) throw new BadRequestException('This order cannot be paid')
-
+    const { purchaseId } = await this.getVisible(user, id)
+    await this.purchases.pay(user, purchaseId)
     return this.getOne(user, id)
   }
 
+  /** Sets the payment status of the whole purchase the order belongs to. */
   async updatePaymentStatus(user: AuthUser, id: number, next: PaymentStatus) {
-    const order = await this.prisma.order.findUnique({ where: { id } })
-    if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
-    if (user.role === Role.CUSTOMER) {
-      throw new ForbiddenException('Customers cannot change the payment status')
-    }
-    return this.prisma.order.update({
-      where: { id },
-      data: { paymentStatus: next },
-      include: orderInclude,
-    })
+    const { purchaseId } = await this.getVisible(user, id)
+    await this.purchases.setPaymentStatus(purchaseId, next)
+    return this.getOne(user, id)
   }
 
+  /** Deletes the order, and its purchase once no other order is left in it. */
   async remove(id: number) {
     const order = await this.prisma.order.findUnique({ where: { id } })
     if (!order) throw new NotFoundException('Order not found')
-    await this.prisma.order.delete({ where: { id } })
+    await this.prisma.$transaction(async (tx) => {
+      await lockPurchase(tx, order.purchaseId)
+      await tx.order.delete({ where: { id } })
+      await tx.purchase.deleteMany({ where: { id: order.purchaseId, orders: { none: {} } } })
+    })
     return { ok: true }
   }
 
-  /** Customers must not learn which supplier fulfils an order. */
-  private present(user: AuthUser, order: OrderWithRelations) {
-    return user.role === Role.CUSTOMER ? omit(order, 'supplier', 'supplierId') : order
+  /**
+   * Takes the ordered quantities off the stock. The stock check is part of each
+   * update, so concurrent checkouts cannot oversell; the fixed product order keeps
+   * them from deadlocking.
+   */
+  private async reserveStock(tx: Prisma.TransactionClient, products: Product[], quantities: Map<number, number>) {
+    for (const product of [...products].sort((a, b) => a.id - b.id)) {
+      const quantity = quantities.get(product.id)!
+      const { count } = await tx.product.updateMany({
+        where: { id: product.id, archived: false, quantity: { gte: quantity } },
+        data: { quantity: { decrement: quantity } },
+      })
+      if (count === 0) throw new BadRequestException(`"${product.name}" is no longer available in this quantity`)
+    }
+  }
+
+  private async getVisible(user: AuthUser, id: number) {
+    const order = await this.prisma.order.findUnique({ where: { id } })
+    if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
+    return order
+  }
+
+  /**
+   * Payment status and note live on the purchase and are returned with the order.
+   * Customers must not learn which supplier fulfils an order; suppliers must not
+   * learn that it is part of a larger purchase.
+   */
+  private present(user: AuthUser, { purchase, ...order }: OrderWithRelations) {
+    const { paymentStatus, note, ...ref } = purchase
+    const row = { ...order, paymentStatus, note }
+    if (user.role === Role.SUPPLIER) return omit(row, 'purchaseId')
+    const withPurchase = { ...row, purchase: ref }
+    return user.role === Role.CUSTOMER ? omit(withPurchase, 'supplier', 'supplierId') : withPurchase
   }
 
   private canSee(user: AuthUser, order: { customerId: number; supplierId: number }) {

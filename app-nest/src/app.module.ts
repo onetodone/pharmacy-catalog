@@ -10,6 +10,7 @@ import { CategoriesModule } from './categories/categories.module'
 import { ManufacturersModule } from './manufacturers/manufacturers.module'
 import { ProductsModule } from './products/products.module'
 import { OrdersModule } from './orders/orders.module'
+import { PurchasesModule } from './purchases/purchases.module'
 import { PostsModule } from './posts/posts.module'
 import { StatsModule } from './stats/stats.module'
 import { HealthController } from './health/health.controller'
@@ -30,6 +31,7 @@ import { uploadsRoot } from './common/upload'
     ManufacturersModule,
     ProductsModule,
     OrdersModule,
+    PurchasesModule,
     PostsModule,
     StatsModule,
   ],

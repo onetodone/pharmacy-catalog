@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { OrderStatus, PaymentStatus, PrismaClient, Product, Role } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import * as dotenv from 'dotenv'
@@ -182,7 +183,7 @@ async function main() {
         {
           title: 'Welcome to the new ordering portal',
           content:
-            'We have moved to a new platform. Browse the catalog, add items to your cart and place orders per supplier. Your account manager will follow up on delivery.',
+            'We have moved to a new platform. Browse the catalog, add items to your cart and place one order for everything you need. Your account manager will follow up on delivery.',
           authorId: admin.id,
         },
         {
@@ -214,40 +215,44 @@ async function main() {
         totalPrice: Number((Number(p.price) * qty).toFixed(2)),
       }))
 
-    const order1Items = mkItems(s1Products, 10)
-    const order1 = await prisma.order.create({
-      data: {
-        code: 'TMP-1',
-        customerId: customer1.id,
-        supplierId: supplier1.id,
-        status: OrderStatus.PROCESSING,
-        paymentStatus: PaymentStatus.PAID,
-        totalPrice: order1Items.reduce((s, i) => s + i.totalPrice, 0),
-        note: 'Please deliver to the back entrance.',
-        items: { create: order1Items },
-      },
-    })
-    await prisma.order.update({
-      where: { id: order1.id },
-      data: { code: `${String(supplier1.id).padStart(3, '0')}-${String(order1.id).padStart(5, '0')}` },
-    })
+    const createPurchase = async (
+      paymentStatus: PaymentStatus,
+      note: string,
+      parts: { supplierId: number; status: OrderStatus; items: ReturnType<typeof mkItems> }[],
+    ) => {
+      const purchase = await prisma.purchase.create({
+        data: { code: randomUUID(), customerId: customer1.id, paymentStatus, note },
+      })
+      await prisma.purchase.update({
+        where: { id: purchase.id },
+        data: { code: `ORD-${String(purchase.id).padStart(5, '0')}` },
+      })
+      for (const { supplierId, status, items } of parts) {
+        const order = await prisma.order.create({
+          data: {
+            code: randomUUID(),
+            purchaseId: purchase.id,
+            customerId: customer1.id,
+            supplierId,
+            status,
+            totalPrice: Number(items.reduce((s, i) => s + i.totalPrice, 0).toFixed(2)),
+            items: { create: items },
+          },
+        })
+        await prisma.order.update({
+          where: { id: order.id },
+          data: { code: `${String(supplierId).padStart(3, '0')}-${String(order.id).padStart(5, '0')}` },
+        })
+      }
+    }
 
-    const order2Items = mkItems(s2Products, 5)
-    const order2 = await prisma.order.create({
-      data: {
-        code: 'TMP-2',
-        customerId: customer1.id,
-        supplierId: supplier2.id,
-        status: OrderStatus.PENDING,
-        paymentStatus: PaymentStatus.UNPAID,
-        totalPrice: order2Items.reduce((s, i) => s + i.totalPrice, 0),
-        items: { create: order2Items },
-      },
-    })
-    await prisma.order.update({
-      where: { id: order2.id },
-      data: { code: `${String(supplier2.id).padStart(3, '0')}-${String(order2.id).padStart(5, '0')}` },
-    })
+    await createPurchase(PaymentStatus.PAID, 'Please deliver to the back entrance.', [
+      { supplierId: supplier1.id, status: OrderStatus.SHIPPED, items: mkItems(s1Products, 10) },
+      { supplierId: supplier2.id, status: OrderStatus.PROCESSING, items: mkItems(s2Products, 5) },
+    ])
+    await createPurchase(PaymentStatus.UNPAID, '', [
+      { supplierId: supplier2.id, status: OrderStatus.PENDING, items: mkItems(s2Products, 2) },
+    ])
   }
 
   console.log('Seed complete. Logins (password "11111111"):')

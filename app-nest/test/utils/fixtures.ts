@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import * as bcrypt from 'bcryptjs'
 import { OrderStatus, PaymentStatus, Role } from '@prisma/client'
 import { PrismaService } from '../../src/prisma/prisma.service'
@@ -84,8 +85,8 @@ export async function seedWorld(prisma: PrismaService): Promise<SeededWorld> {
   }
 }
 
-/** Create an order directly (bypasses checkout) for state-machine tests. */
-export function createOrder(
+/** Create a purchase with one order directly (bypasses checkout) for state-machine tests. */
+export async function createOrder(
   prisma: PrismaService,
   args: {
     customerId: number
@@ -94,16 +95,20 @@ export function createOrder(
     quantity: number
     unitPrice: number
     status?: OrderStatus
+    paymentStatus?: PaymentStatus
   },
 ) {
   const total = Number((args.unitPrice * args.quantity).toFixed(2))
+  const purchase = await prisma.purchase.create({
+    data: { code: `TST-${randomUUID()}`, customerId: args.customerId, paymentStatus: args.paymentStatus },
+  })
   return prisma.order.create({
     data: {
-      code: `TST-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      code: `TST-${randomUUID()}`,
+      purchaseId: purchase.id,
       customerId: args.customerId,
       supplierId: args.supplierId,
       status: args.status ?? OrderStatus.PENDING,
-      paymentStatus: PaymentStatus.UNPAID,
       totalPrice: total,
       items: {
         create: [{ productId: args.productId, quantity: args.quantity, price: args.unitPrice, totalPrice: total }],

@@ -18,7 +18,7 @@ export const PAYMENT_STATUSES: PaymentStatus[] = [
   'DECLINED',
 ]
 
-/** Mirrors the API's rule for customer payments. */
+/** Mirrors the API's rule for customer payments of a whole order. */
 export function isPayable(order: {
   status: OrderStatus
   paymentStatus: PaymentStatus
@@ -51,6 +51,7 @@ export function useUpdateOrderStatus() {
     mutationFn: ({ id, status }: { id: number; status: OrderStatus }) =>
       api.patch(`/orders/${id}/status`, { status }),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['purchases'] })
       qc.invalidateQueries({ queryKey: ['orders'] })
       qc.invalidateQueries({ queryKey: ['stats'] })
       toast.success('Order status updated')
@@ -79,13 +80,13 @@ export function useUpdatePaymentStatus() {
   })
 }
 
-/** Demo payment: the API marks the order as paid, nothing is charged. */
-export function usePayOrder() {
+/** Demo payment: the API marks the whole order as paid, nothing is charged. */
+export function usePayPurchase() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: number) => api.post(`/orders/${id}/pay`),
+    mutationFn: (id: number) => api.post(`/purchases/${id}/pay`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['orders'] })
+      qc.invalidateQueries({ queryKey: ['purchases'] })
       toast.success('Payment received')
     },
     onError: (err) => toast.error(apiError(err, 'Payment failed')),

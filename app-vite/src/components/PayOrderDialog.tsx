@@ -1,7 +1,7 @@
 import { CreditCard } from 'lucide-react'
 import { money } from '@/lib/format'
-import { usePayOrder } from '@/lib/orders'
-import type { CustomerOrder } from '@/lib/types'
+import { usePayPurchase } from '@/lib/orders'
+import type { Purchase } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,10 +16,10 @@ export function PayOrderDialog({
   order,
   onClose,
 }: {
-  order: CustomerOrder
+  order: Purchase
   onClose: () => void
 }) {
-  const pay = usePayOrder()
+  const pay = usePayPurchase()
 
   return (
     <Dialog open onOpenChange={(open) => !open && !pay.isPending && onClose()}>

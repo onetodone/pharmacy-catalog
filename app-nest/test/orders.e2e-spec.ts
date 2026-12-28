@@ -33,7 +33,7 @@ describe('Orders (e2e)', () => {
   // ─── checkout ────────────────────────────────────────────────────────────────
 
   describe('POST /api/orders/checkout', () => {
-    it('splits a mixed cart into one order per supplier and decrements stock', async () => {
+    it('turns a mixed cart into one purchase with one order per supplier and decrements stock', async () => {
       const res = await request(ctx.server)
         .post('/api/orders/checkout')
         .set('Authorization', asCustomer)
@@ -58,8 +58,25 @@ describe('Orders (e2e)', () => {
         expect(order).not.toHaveProperty('supplierId')
       }
 
+      expect(await ctx.prisma.purchase.count()).toBe(1)
+
       expect(await stockOf(world.productA.id)).toBe(97)
       expect(await stockOf(world.productC.id)).toBe(98)
+    })
+
+    it('never sells more than the stock under concurrent checkouts', async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          request(ctx.server)
+            .post('/api/orders/checkout')
+            .set('Authorization', asCustomer)
+            .send({ items: [{ productId: world.productLowStock.id, quantity: 2 }] }),
+        ),
+      )
+
+      expect(responses.map((r) => r.status).sort()).toEqual([201, 201, 400, 400])
+      expect(await stockOf(world.productLowStock.id)).toBe(1)
+      expect(await ctx.prisma.purchase.count()).toBe(2)
     })
 
     it('rejects an over-stock cart without creating an order or moving stock', async () => {
@@ -106,6 +123,8 @@ describe('Orders (e2e)', () => {
       const res = await request(ctx.server).get('/api/orders').set('Authorization', asSupplier1).expect(200)
       expect(res.body.data).toHaveLength(1)
       expect(res.body.data[0].supplier.id).toBe(world.supplier1.id)
+      expect(res.body.data[0]).not.toHaveProperty('purchase')
+      expect(res.body.data[0]).not.toHaveProperty('purchaseId')
     })
 
     it('shows the customer both of their orders', async () => {
@@ -194,6 +213,31 @@ describe('Orders (e2e)', () => {
       expect(await stockOf(world.productA.id)).toBe(before + 4)
     })
 
+    it('restocks once when the same order is cancelled concurrently, and takes the stock again on reopening', async () => {
+      const before = await stockOf(world.productA.id)
+      const order = await createOrder(ctx.prisma, {
+        customerId: world.customer.id,
+        supplierId: world.supplier1.id,
+        productId: world.productA.id,
+        quantity: 4,
+        unitPrice: 10,
+      })
+      const move = (as: string, status: OrderStatus) =>
+        request(ctx.server).patch(`/api/orders/${order.id}/status`).set('Authorization', as).send({ status })
+
+      const responses = await Promise.all([
+        move(asCustomer, OrderStatus.CANCELLED),
+        move(asSupplier1, OrderStatus.CANCELLED),
+        move(asAdmin, OrderStatus.CANCELLED),
+      ])
+
+      expect(responses.map((r) => r.status).sort()).toEqual([200, 403, 403])
+      expect(await stockOf(world.productA.id)).toBe(before + 4)
+
+      await move(asAdmin, OrderStatus.PENDING).expect(200)
+      expect(await stockOf(world.productA.id)).toBe(before)
+    })
+
     it('hides another supplier’s order behind a 404', async () => {
       const order = await createOrder(ctx.prisma, {
         customerId: world.customer.id,
@@ -261,7 +305,7 @@ describe('Orders (e2e)', () => {
       orderId = order.id
     })
 
-    it('lets a supplier set the payment status but not a customer', async () => {
+    it('lets only an admin set the payment status', async () => {
       await request(ctx.server)
         .patch(`/api/orders/${orderId}/payment-status`)
         .set('Authorization', asCustomer)
@@ -272,7 +316,14 @@ describe('Orders (e2e)', () => {
         .patch(`/api/orders/${orderId}/payment-status`)
         .set('Authorization', asSupplier1)
         .send({ paymentStatus: 'PAID' })
+        .expect(403)
+
+      const res = await request(ctx.server)
+        .patch(`/api/orders/${orderId}/payment-status`)
+        .set('Authorization', asAdmin)
+        .send({ paymentStatus: 'PAID' })
         .expect(200)
+      expect(res.body.paymentStatus).toBe('PAID')
     })
 
     it('only lets an admin delete an order', async () => {
@@ -280,6 +331,7 @@ describe('Orders (e2e)', () => {
 
       await request(ctx.server).delete(`/api/orders/${orderId}`).set('Authorization', asAdmin).expect(200)
       expect(await ctx.prisma.order.count()).toBe(0)
+      expect(await ctx.prisma.purchase.count()).toBe(0)
     })
   })
 })

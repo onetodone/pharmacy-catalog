@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query'
 import { api, apiError } from '@/lib/api'
 import { useCart } from '@/lib/cart'
 import { money } from '@/lib/format'
-import type { CustomerOrder } from '@/lib/types'
+import type { Order } from '@/lib/types'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -18,20 +18,21 @@ export function CheckoutPage() {
 
   const checkout = useMutation({
     mutationFn: async () => {
-      const { data } = await api.post<CustomerOrder[]>('/orders/checkout', {
-        items: lines.map((l) => ({
-          productId: l.productId,
-          quantity: l.quantity,
-        })),
-        note: note || undefined,
-      })
+      const { data } = await api.post<Pick<Order, 'purchase'>[]>(
+        '/orders/checkout',
+        {
+          items: lines.map((l) => ({
+            productId: l.productId,
+            quantity: l.quantity,
+          })),
+          note: note || undefined,
+        },
+      )
       return data
     },
-    onSuccess: (orders) => {
+    onSuccess: ([order]) => {
       clear()
-      toast.success(
-        `${orders.length} order${orders.length === 1 ? '' : 's'} placed`,
-      )
+      toast.success(`Order ${order.purchase?.code} placed`)
     },
     onError: (err) => toast.error(apiError(err, 'Checkout failed')),
   })
@@ -46,7 +47,7 @@ export function CheckoutPage() {
     <div>
       <PageHeader
         title="Checkout"
-        description="Review the details and place your order. It may be split into several shipments, each with its own order number."
+        description="Review the details and place your order. It may arrive in several shipments."
       />
       <Card>
         <CardContent className="space-y-2 p-6">
