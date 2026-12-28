@@ -160,13 +160,15 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 | `categories` | `GET` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `manufacturers` | `GET` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `products` | `GET` (list, filtered + paginated), `GET /:id`, `POST`, `PATCH /:id`, `DELETE /:id`, `POST /:id/cover` (multipart) | list/detail scoped by role · write: ADMIN + SUPPLIER (own) |
-| `orders` | `POST /orders/checkout`, `GET`, `GET /:id`, `PATCH /:id/status`, `PATCH /:id/payment-status`, `DELETE /:id` | scoped by role (see below) |
+| `orders` | `POST /orders/checkout`, `GET`, `GET /:id`, `POST /:id/pay` (demo payment, CUSTOMER), `PATCH /:id/status`, `PATCH /:id/payment-status`, `DELETE /:id` | scoped by role (see below) |
 | `posts` | `GET`, `GET /:id` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `stats` | `GET /stats/overview` (dashboard aggregates) | ADMIN + SUPPLIER (own scope) |
 | `health` | `GET /health` | public |
 
 **Role scoping**: `SUPPLIER` sees only their own products / orders / stats; `CUSTOMER` sees
-only non-archived products and their own orders; `ADMIN` sees everything.
+only non-archived products and their own orders; `ADMIN` sees everything. Product and order
+responses for a `CUSTOMER` carry no supplier fields (`owner`, `ownerId`, `supplier`,
+`supplierId`).
 
 ### Environment ([`app-nest/.env.example`](./app-nest/.env.example))
 
@@ -275,7 +277,7 @@ pnpm --filter ./app-vite typecheck    # tsc -b
 
 | Role | Area | Can see / do |
 |---|---|---|
-| `CUSTOMER` | Storefront (`/`) | Catalog, cart, checkout, own orders, profile, news. Self-registration held until an admin approves the account. |
+| `CUSTOMER` | Storefront (`/`) | Catalog, cart, checkout, own orders and their demo payment, profile, news. Never sees which supplier sells a product. Self-registration held until an admin approves the account. |
 | `SUPPLIER` | Admin panel (`/admin`) | Dashboard (own scope), own products (CRUD + cover upload), orders placed against them, own profile. |
 | `ADMIN` | Admin panel (`/admin`) | Everything: all products / orders / users, categories, manufacturers, news, platform dashboard. |
 
@@ -293,7 +295,9 @@ pnpm --filter ./app-vite typecheck    # tsc -b
   - **Supplier** (own orders) — `PENDING → PROCESSING → SHIPPED`, or `CANCELLED` while not shipped.
   - **Customer** (own orders) — `PENDING → CANCELLED`, `SHIPPED → DELIVERED`.
 - **Payment status** (`UNPAID` / `PENDING` / `PAID` / `DECLINED`) is set manually by
-  admin / supplier — there is no payment gateway.
+  admin / supplier. A customer can also pay an `UNPAID` or `DECLINED` order that is not
+  cancelled: this is a **demo payment** that marks the order `PAID` without a payment gateway,
+  card details or a charge.
 - `MIN_ORDER_TOTAL` (per-supplier order total) is enforced at checkout when `> 0`.
 
 ---
@@ -349,7 +353,7 @@ Root (`package.json`) — run across the whole workspace:
 
 ### Features
 
-- [ ] Payment gateway integration.
+- [ ] Payment gateway integration (customer payment is a demo stub).
 - [ ] Order-level ticketing / customer ↔ supplier messaging.
 - [ ] Transactional email (order confirmations, status changes).
 - [ ] PDF invoices / packing slips, barcode generation.
