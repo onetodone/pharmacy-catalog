@@ -218,7 +218,7 @@ async function main() {
     const createPurchase = async (
       paymentStatus: PaymentStatus,
       note: string,
-      parts: { supplierId: number; status: OrderStatus; items: ReturnType<typeof mkItems> }[],
+      parts: { supplierId: number; status: OrderStatus; paidOutAt?: Date; items: ReturnType<typeof mkItems> }[],
     ) => {
       const purchase = await prisma.purchase.create({
         data: { code: randomUUID(), customerId: customer1.id, paymentStatus, note },
@@ -227,7 +227,7 @@ async function main() {
         where: { id: purchase.id },
         data: { code: `ORD-${String(purchase.id).padStart(5, '0')}` },
       })
-      for (const { supplierId, status, items } of parts) {
+      for (const { supplierId, status, paidOutAt, items } of parts) {
         const order = await prisma.order.create({
           data: {
             code: randomUUID(),
@@ -235,6 +235,7 @@ async function main() {
             customerId: customer1.id,
             supplierId,
             status,
+            paidOutAt,
             totalPrice: Number(items.reduce((s, i) => s + i.totalPrice, 0).toFixed(2)),
             items: { create: items },
           },
@@ -247,7 +248,7 @@ async function main() {
     }
 
     await createPurchase(PaymentStatus.PAID, 'Please deliver to the back entrance.', [
-      { supplierId: supplier1.id, status: OrderStatus.SHIPPED, items: mkItems(s1Products, 10) },
+      { supplierId: supplier1.id, status: OrderStatus.SHIPPED, paidOutAt: new Date(), items: mkItems(s1Products, 10) },
       { supplierId: supplier2.id, status: OrderStatus.PROCESSING, items: mkItems(s2Products, 5) },
     ])
     await createPurchase(PaymentStatus.UNPAID, '', [

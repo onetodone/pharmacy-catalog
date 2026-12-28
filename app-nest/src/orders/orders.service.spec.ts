@@ -360,6 +360,15 @@ describe('OrdersService', () => {
       expect(prisma.product.updateMany).not.toHaveBeenCalled()
     })
 
+    it.each([
+      [customer, /can no longer be cancelled/],
+      [supplier1, /Undo the payout first/],
+    ])('refuses to cancel an order paid out to its supplier ($0.role)', async (user, message) => {
+      prisma.order.findUnique.mockResolvedValue({ ...orderRow({}), paidOutAt: new Date() })
+      await expect(service.updateStatus(user, 1, OrderStatus.CANCELLED)).rejects.toThrow(message)
+      expect(prisma.product.update).not.toHaveBeenCalled()
+    })
+
     it('checks the transition against the status read under the lock', async () => {
       prisma.order.findUnique.mockResolvedValue(orderRow({}))
       prisma.order.findUniqueOrThrow.mockResolvedValue(orderRow({ status: OrderStatus.CANCELLED }))
@@ -501,12 +510,12 @@ describe('OrdersService', () => {
   describe('remove', () => {
     it('404s when the order does not exist', async () => {
       prisma.order.findUnique.mockResolvedValue(null)
-      await expect(service.remove(1)).rejects.toThrow(NotFoundException)
+      await expect(service.remove(admin, 1)).rejects.toThrow(NotFoundException)
     })
 
     it('deletes an existing order', async () => {
-      prisma.order.findUnique.mockResolvedValue({ id: 1, purchaseId: 7 })
-      await expect(service.remove(1)).resolves.toEqual({ ok: true })
+      prisma.order.findUnique.mockResolvedValue({ id: 1, purchaseId: 7, paidOutAt: null })
+      await expect(service.remove(admin, 1)).resolves.toEqual({ ok: true })
       expect(prisma.order.delete).toHaveBeenCalledWith({ where: { id: 1 } })
       expect(prisma.purchase.deleteMany).toHaveBeenCalledWith({ where: { id: 7, orders: { none: {} } } })
     })
