@@ -11,6 +11,7 @@ import {
   ShoppingBag,
   Tags,
   Users,
+  Wallet,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '@/context/auth'
@@ -55,6 +56,12 @@ const NAV: NavItem[] = [
     to: '/admin/orders',
     label: 'Orders',
     icon: ShoppingBag,
+    roles: ['ADMIN', 'SUPPLIER'],
+  },
+  {
+    to: '/admin/payouts',
+    label: 'Payouts',
+    icon: Wallet,
     roles: ['ADMIN', 'SUPPLIER'],
   },
   {

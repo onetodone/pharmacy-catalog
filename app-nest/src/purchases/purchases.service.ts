@@ -63,12 +63,19 @@ export class PurchasesService {
     return this.getOne(user, id)
   }
 
-  /** Withdrawing a payment also withdraws the refunds made from it. */
+  /**
+   * Withdrawing a payment also withdraws the refunds made from it. It is refused
+   * while a supplier holds a payout from that payment.
+   */
   async setPaymentStatus(id: number, next: PaymentStatus) {
     await this.prisma.$transaction(async (tx) => {
       await lockPurchase(tx, id)
       await tx.purchase.update({ where: { id }, data: { paymentStatus: next } })
       if (next !== PaymentStatus.PAID) {
+        const paidOut = await tx.order.count({ where: { purchaseId: id, paidOutAt: { not: null } } })
+        if (paidOut) {
+          throw new BadRequestException('A supplier has already been paid for this order. Undo the payout first')
+        }
         await tx.order.updateMany({ where: { purchaseId: id }, data: { refundedAt: null } })
       }
     })

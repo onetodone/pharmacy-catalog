@@ -148,6 +148,7 @@ model Order {
   status     OrderStatus @default(PENDING)
   totalPrice Decimal     @db.Decimal(10, 2)
   refundedAt DateTime? // set when the order is cancelled after the purchase was paid
+  paidOutAt  DateTime? // set when the company has paid the supplier for this order
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 

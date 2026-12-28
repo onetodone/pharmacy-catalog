@@ -118,6 +118,30 @@ export interface Purchase {
   shipments: Shipment[]
 }
 
+export type PayoutStatus = 'DUE' | 'PAID'
+
+/** What the company owes or has paid a supplier for one order. */
+export interface Payout {
+  orderId: number
+  orderCode: string
+  orderStatus: OrderStatus
+  orderedAt: string
+  amount: string
+  status: PayoutStatus
+  paidOutAt: string | null
+  /** Only sent to admins. */
+  supplier?: { id: number; name: string }
+  /** Only sent to admins. */
+  purchase?: { id: number; code: string }
+}
+
+export interface PayoutSummary {
+  supplier: { id: number; name: string }
+  dueOrders: number
+  dueTotal: string
+  paidTotal: string
+}
+
 export interface Post {
   id: number
   title: string

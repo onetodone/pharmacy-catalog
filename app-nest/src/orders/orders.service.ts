@@ -169,6 +169,7 @@ export class OrdersService {
   /**
    * Cancelling returns the stock and, on a paid purchase, records a refund.
    * Reopening a cancelled order takes the stock again and withdraws the refund.
+   * An order paid out to its supplier cannot be cancelled until the payout is undone.
    */
   async updateStatus(user: AuthUser, id: number, next: OrderStatus) {
     const { purchaseId } = await this.getVisible(user, id)
@@ -182,6 +183,8 @@ export class OrdersService {
       if (!allowedNextStatuses(user.role, order.status).includes(next)) {
         throw new ForbiddenException(`Cannot move an order from ${order.status} to ${next}`)
       }
+
+      if (next === OrderStatus.CANCELLED) this.assertNotPaidOut(user, order)
 
       const paid = paymentStatus === PaymentStatus.PAID
       let refundedAt = order.refundedAt
@@ -229,13 +232,13 @@ export class OrdersService {
   }
 
   /** Deletes the order, and its purchase once no other order is left in it. */
-  async remove(id: number) {
-    const order = await this.prisma.order.findUnique({ where: { id } })
-    if (!order) throw new NotFoundException('Order not found')
+  async remove(user: AuthUser, id: number) {
+    const { purchaseId } = await this.getVisible(user, id)
     await this.prisma.$transaction(async (tx) => {
-      await lockPurchase(tx, order.purchaseId)
+      await lockPurchase(tx, purchaseId)
+      this.assertNotPaidOut(user, await tx.order.findUniqueOrThrow({ where: { id } }))
       await tx.order.delete({ where: { id } })
-      await tx.purchase.deleteMany({ where: { id: order.purchaseId, orders: { none: {} } } })
+      await tx.purchase.deleteMany({ where: { id: purchaseId, orders: { none: {} } } })
     })
     return { ok: true }
   }
@@ -256,6 +259,15 @@ export class OrdersService {
     }
   }
 
+  private assertNotPaidOut(user: AuthUser, order: { paidOutAt: Date | null }) {
+    if (!order.paidOutAt) return
+    throw new BadRequestException(
+      user.role === Role.CUSTOMER
+        ? 'This shipment can no longer be cancelled'
+        : 'The supplier has already been paid for this order. Undo the payout first',
+    )
+  }
+
   private async getVisible(user: AuthUser, id: number) {
     const order = await this.prisma.order.findUnique({ where: { id } })
     if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
@@ -264,7 +276,7 @@ export class OrdersService {
 
   /**
    * Payment status and note live on the purchase and are returned with the order.
-   * Customers must not learn which supplier fulfils an order; suppliers must not
+   * Customers must not learn which supplier fulfils an order or that one is paid for it; suppliers must not
    * learn that it is part of a larger purchase.
    */
   private present(user: AuthUser, { purchase, ...order }: OrderWithRelations) {
@@ -272,7 +284,7 @@ export class OrdersService {
     const row = { ...order, paymentStatus, note }
     if (user.role === Role.SUPPLIER) return omit(row, 'purchaseId')
     const withPurchase = { ...row, purchase: ref }
-    return user.role === Role.CUSTOMER ? omit(withPurchase, 'supplier', 'supplierId') : withPurchase
+    return user.role === Role.CUSTOMER ? omit(withPurchase, 'supplier', 'supplierId', 'paidOutAt') : withPurchase
   }
 
   private canSee(user: AuthUser, order: { customerId: number; supplierId: number }) {

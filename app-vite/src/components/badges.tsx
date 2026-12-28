@@ -1,5 +1,10 @@
 import { Badge } from '@/components/ui/badge'
-import type { OrderStatus, PaymentStatus, Role } from '@/lib/types'
+import type {
+  OrderStatus,
+  PaymentStatus,
+  PayoutStatus,
+  Role,
+} from '@/lib/types'
 
 const ORDER_VARIANT: Record<
   OrderStatus,
@@ -37,6 +42,10 @@ export const OrderStatusBadge = ({ status }: { status: OrderStatus }) => (
 
 export const PaymentStatusBadge = ({ status }: { status: PaymentStatus }) => (
   <Badge variant={PAYMENT_VARIANT[status]}>{status}</Badge>
+)
+
+export const PayoutStatusBadge = ({ status }: { status: PayoutStatus }) => (
+  <Badge variant={status === 'PAID' ? 'success' : 'warning'}>{status}</Badge>
 )
 
 export const RoleBadge = ({ role }: { role: Role }) => (
