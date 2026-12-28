@@ -18,6 +18,17 @@ export const PAYMENT_STATUSES: PaymentStatus[] = [
   'DECLINED',
 ]
 
+/** Mirrors the API's rule for customer payments. */
+export function isPayable(order: {
+  status: OrderStatus
+  paymentStatus: PaymentStatus
+}): boolean {
+  return (
+    order.status !== 'CANCELLED' &&
+    (order.paymentStatus === 'UNPAID' || order.paymentStatus === 'DECLINED')
+  )
+}
+
 /** Mirrors the API's role-gated state machine (orders/order-status.ts). */
 export function allowedNextStatuses(
   role: Role,
@@ -65,6 +76,19 @@ export function useUpdatePaymentStatus() {
     },
     onError: (err) =>
       toast.error(apiError(err, 'Could not update payment status')),
+  })
+}
+
+/** Demo payment: the API marks the order as paid, nothing is charged. */
+export function usePayOrder() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.post(`/orders/${id}/pay`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] })
+      toast.success('Payment received')
+    },
+    onError: (err) => toast.error(apiError(err, 'Payment failed')),
   })
 }
 

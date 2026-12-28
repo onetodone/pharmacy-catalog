@@ -5,6 +5,7 @@ import {
   FileText,
   LayoutDashboard,
   LogOut,
+  Menu,
   Package,
   Pill,
   ShoppingBag,
@@ -95,7 +96,7 @@ export function AdminLayout() {
                   cn(
                     'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
                     isActive
-                      ? 'bg-secondary text-secondary-foreground'
+                      ? 'bg-primary/10 text-primary'
                       : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                   )
                 }
@@ -114,9 +115,29 @@ export function AdminLayout() {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background px-6">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background px-4 md:px-6">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="md:hidden">
+                  <Menu />
+                  <span className="sr-only">Open menu</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {items.map((item) => (
+                  <DropdownMenuItem key={item.to} asChild>
+                    <NavLink to={item.to} end={item.end}>
+                      <item.icon className="size-4" /> {item.label}
+                    </NavLink>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <div className="font-semibold md:hidden">Pharmacy Admin</div>
             <div className="ml-auto flex items-center gap-3">
+              <span className="hidden max-w-60 truncate text-sm text-muted-foreground sm:block">
+                {user?.name}
+              </span>
               {user && <RoleBadge role={user.role} />}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -139,8 +160,8 @@ export function AdminLayout() {
               </DropdownMenu>
             </div>
           </header>
-          <main className="flex-1 p-6">
-            <div className="mx-auto max-w-6xl">
+          <main className="flex-1 p-4 md:p-6">
+            <div className="mx-auto max-w-7xl">
               <PageBoundary>
                 <Outlet />
               </PageBoundary>

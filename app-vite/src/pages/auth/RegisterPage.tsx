@@ -88,7 +88,7 @@ export function RegisterPage() {
         <CardContent>
           {done ? (
             <div className="space-y-4 text-center">
-              <p className="rounded-md bg-emerald-50 p-4 text-sm text-emerald-800">
+              <p className="rounded-md bg-primary/10 p-4 text-sm">
                 Thanks! Your registration was received and is pending approval.
                 You will be able to sign in once an administrator activates your
                 account.

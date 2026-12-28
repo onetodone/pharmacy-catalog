@@ -18,13 +18,13 @@ export function OrderItems({
 }) {
   return (
     <div className="space-y-3 bg-muted/40 p-4">
-      <Table>
+      <Table className="min-w-[34rem] table-fixed">
         <TableHeader>
           <TableRow>
             <TableHead>Product</TableHead>
-            <TableHead className="text-right">Qty</TableHead>
-            <TableHead className="text-right">Unit price</TableHead>
-            <TableHead className="text-right">Total</TableHead>
+            <TableHead className="w-20 text-right">Qty</TableHead>
+            <TableHead className="w-32 text-right">Unit price</TableHead>
+            <TableHead className="w-32 text-right">Total</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
