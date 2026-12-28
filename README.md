@@ -221,7 +221,7 @@ Vite + React SPA. See [`app-vite/`](./app-vite).
 - Every page is lazy-loaded; `PageBoundary` shows a loading state and a reload prompt when a
   page chunk fails. React, React Router and TanStack Query ship in a separate `vendor` chunk.
 - **zustand** + `localStorage` for the cart ([`src/lib/cart.ts`](./app-vite/src/lib/cart.ts)).
-- **react-hook-form** + **zod 4** for forms, **sonner** for toasts, **lucide-react** icons.
+- **sonner** for toasts, **lucide-react** icons.
 
 ### Structure
 
