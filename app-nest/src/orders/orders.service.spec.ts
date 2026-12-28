@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { OrderStatus, PaymentStatus, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthUser } from '../common/auth-user'
+import { PurchasesService } from '../purchases/purchases.service'
 import { OrdersService } from './orders.service'
 
 const admin: AuthUser = { id: 1, login: 'admin', name: 'Admin', email: 'a@x', role: Role.ADMIN, sid: 's-a' }
@@ -19,6 +20,8 @@ interface ProductRow {
   archived: boolean
 }
 
+const purchase = { id: 7, code: 'ORD-00007', paymentStatus: PaymentStatus.UNPAID, note: '' }
+
 const product = (over: Partial<ProductRow> & { id: number }): ProductRow => ({
   name: `Product ${over.id}`,
   price: 10,
@@ -31,12 +34,13 @@ const product = (over: Partial<ProductRow> & { id: number }): ProductRow => ({
 describe('OrdersService', () => {
   let service: OrdersService
   let prisma: {
-    product: { findMany: jest.Mock; update: jest.Mock }
+    product: { findMany: jest.Mock; update: jest.Mock; updateMany: jest.Mock }
+    purchase: { create: jest.Mock; update: jest.Mock; deleteMany: jest.Mock }
     order: {
       create: jest.Mock
       update: jest.Mock
-      updateMany: jest.Mock
       findUnique: jest.Mock
+      findUniqueOrThrow: jest.Mock
       findMany: jest.Mock
       count: jest.Mock
       delete: jest.Mock
@@ -44,18 +48,26 @@ describe('OrdersService', () => {
     $transaction: jest.Mock
   }
 
+  let purchases: { pay: jest.Mock; setPaymentStatus: jest.Mock }
+
   beforeEach(async () => {
     let orderSeq = 100
     prisma = {
       product: {
         findMany: jest.fn(),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      purchase: {
+        create: jest.fn().mockResolvedValue({ id: 7 }),
+        update: jest.fn().mockResolvedValue(purchase),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       order: {
         create: jest.fn(({ data }: any) => Promise.resolve({ id: ++orderSeq, ...data })),
-        update: jest.fn(({ data }: any) => Promise.resolve({ id: orderSeq, ...data })),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn(({ data }: any) => Promise.resolve({ id: orderSeq, purchase, ...data })),
         findUnique: jest.fn(),
+        findUniqueOrThrow: jest.fn(() => prisma.order.findUnique()),
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
         delete: jest.fn().mockResolvedValue({}),
@@ -64,8 +76,14 @@ describe('OrdersService', () => {
       $transaction: jest.fn((arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(prisma))),
     }
 
+    purchases = { pay: jest.fn(), setPaymentStatus: jest.fn() }
+
     const module: TestingModule = await Test.createTestingModule({
-      providers: [OrdersService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        OrdersService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: PurchasesService, useValue: purchases },
+      ],
     }).compile()
 
     service = module.get(OrdersService)
@@ -77,13 +95,16 @@ describe('OrdersService', () => {
   // ─── checkout ────────────────────────────────────────────────────────────────
 
   describe('checkout', () => {
-    it('creates one order per supplier and returns them', async () => {
+    it('creates one purchase with one order per supplier and returns the orders', async () => {
       prisma.product.findMany.mockResolvedValue([
         product({ id: 1, ownerId: supplier1.id, price: 10, quantity: 100 }),
         product({ id: 2, ownerId: supplier1.id, price: 5, quantity: 100 }),
         product({ id: 3, ownerId: supplier2.id, price: 7, quantity: 100 }),
       ])
-      const created = [{ id: 101 }, { id: 102 }]
+      const created = [
+        { id: 101, purchase },
+        { id: 102, purchase },
+      ]
       prisma.order.findMany.mockResolvedValue(created)
 
       const result = await service.checkout(customer, {
@@ -94,16 +115,18 @@ describe('OrdersService', () => {
         ],
       })
 
+      expect(prisma.purchase.create).toHaveBeenCalledTimes(1)
+      expect(prisma.purchase.update).toHaveBeenCalledWith({ where: { id: 7 }, data: { code: 'ORD-00007' } })
       expect(prisma.order.create).toHaveBeenCalledTimes(2)
       // supplier1 order total: 10*2 + 5*3 = 35
       expect(prisma.order.create).toHaveBeenNthCalledWith(
         1,
         expect.objectContaining({
           data: expect.objectContaining({
+            purchaseId: 7,
             customerId: customer.id,
             supplierId: supplier1.id,
             status: OrderStatus.PENDING,
-            paymentStatus: PaymentStatus.UNPAID,
             totalPrice: 35,
           }),
         }),
@@ -114,7 +137,7 @@ describe('OrdersService', () => {
         expect.objectContaining({ data: expect.objectContaining({ supplierId: supplier2.id, totalPrice: 7 }) }),
       )
       expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: [101, 102] } } }))
-      expect(result).toEqual(created)
+      expect(result.map((order) => order.id)).toEqual([101, 102])
     })
 
     it('runs the whole checkout inside a single transaction', async () => {
@@ -135,9 +158,9 @@ describe('OrdersService', () => {
       })
 
       // 2 + 3 = 5, exactly the stock on hand — one decrement of 5.
-      expect(prisma.product.update).toHaveBeenCalledTimes(1)
-      expect(prisma.product.update).toHaveBeenCalledWith({
-        where: { id: 1 },
+      expect(prisma.product.updateMany).toHaveBeenCalledTimes(1)
+      expect(prisma.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 1, archived: false, quantity: { gte: 5 } },
         data: { quantity: { decrement: 5 } },
       })
     })
@@ -170,6 +193,34 @@ describe('OrdersService', () => {
       ).rejects.toThrow(/no longer available/)
     })
 
+    it('rejects when the stock is gone by the time it is reserved', async () => {
+      prisma.product.findMany.mockResolvedValue([product({ id: 1, name: 'Aspirin' })])
+      prisma.product.updateMany.mockResolvedValue({ count: 0 })
+
+      await expect(service.checkout(customer, { items: [{ productId: 1, quantity: 1 }] })).rejects.toThrow(
+        /"Aspirin" is no longer available/,
+      )
+      expect(prisma.purchase.create).not.toHaveBeenCalled()
+    })
+
+    it('enforces MIN_ORDER_TOTAL for each supplier on its own', async () => {
+      process.env.MIN_ORDER_TOTAL = '50'
+      prisma.product.findMany.mockResolvedValue([
+        product({ id: 1, ownerId: supplier1.id, price: 100 }),
+        product({ id: 2, name: 'Aspirin', ownerId: supplier2.id, price: 10 }),
+      ])
+
+      await expect(
+        service.checkout(customer, {
+          items: [
+            { productId: 1, quantity: 1 },
+            { productId: 2, quantity: 1 },
+          ],
+        }),
+      ).rejects.toThrow(/minimum order total is \$50\.00 .*: Aspirin$/)
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+    })
+
     it('enforces MIN_ORDER_TOTAL', async () => {
       process.env.MIN_ORDER_TOTAL = '50'
       prisma.product.findMany.mockResolvedValue([product({ id: 1, price: 10, quantity: 100 })])
@@ -193,12 +244,12 @@ describe('OrdersService', () => {
         ],
       })
 
-      expect(prisma.product.update).toHaveBeenCalledWith({
-        where: { id: 1 },
+      expect(prisma.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 1, archived: false, quantity: { gte: 4 } },
         data: { quantity: { decrement: 4 } },
       })
-      expect(prisma.product.update).toHaveBeenCalledWith({
-        where: { id: 2 },
+      expect(prisma.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 2, archived: false, quantity: { gte: 6 } },
         data: { quantity: { decrement: 6 } },
       })
     })
@@ -219,12 +270,16 @@ describe('OrdersService', () => {
   // ─── updateStatus ────────────────────────────────────────────────────────────
 
   describe('updateStatus', () => {
-    const orderRow = (over: Partial<{ status: OrderStatus; items: { productId: number; quantity: number }[] }>) => ({
+    const orderRow = (
+      over: Partial<{ status: OrderStatus; refundedAt: Date; items: { productId: number; quantity: number }[] }>,
+    ) => ({
       id: 1,
+      purchaseId: 7,
       customerId: customer.id,
       supplierId: supplier1.id,
       status: OrderStatus.PENDING,
-      items: [{ productId: 5, quantity: 3 }],
+      refundedAt: null,
+      items: [{ productId: 5, quantity: 3, product: product({ id: 5 }) }],
       ...over,
     })
 
@@ -254,7 +309,7 @@ describe('OrdersService', () => {
           ],
         }),
       )
-      prisma.order.update.mockResolvedValue({ id: 1, status: OrderStatus.CANCELLED })
+      prisma.order.update.mockResolvedValue({ id: 1, purchase, status: OrderStatus.CANCELLED })
 
       await service.updateStatus(supplier1, 1, OrderStatus.CANCELLED)
 
@@ -267,13 +322,55 @@ describe('OrdersService', () => {
         data: { quantity: { increment: 2 } },
       })
       expect(prisma.order.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 1 }, data: { status: OrderStatus.CANCELLED } }),
+        expect.objectContaining({ where: { id: 1 }, data: { status: OrderStatus.CANCELLED, refundedAt: null } }),
       )
+    })
+
+    it('records a refund when an order of a paid purchase is cancelled', async () => {
+      prisma.order.findUnique.mockResolvedValue(orderRow({}))
+      prisma.purchase.update.mockResolvedValue({ ...purchase, paymentStatus: PaymentStatus.PAID })
+
+      await service.updateStatus(customer, 1, OrderStatus.CANCELLED)
+
+      expect(prisma.order.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: OrderStatus.CANCELLED, refundedAt: expect.any(Date) } }),
+      )
+    })
+
+    it('takes the stock again and withdraws the refund when an admin reopens an order', async () => {
+      prisma.order.findUnique.mockResolvedValue(orderRow({ status: OrderStatus.CANCELLED, refundedAt: new Date() }))
+      prisma.purchase.update.mockResolvedValue({ ...purchase, paymentStatus: PaymentStatus.PAID })
+
+      await service.updateStatus(admin, 1, OrderStatus.PENDING)
+
+      expect(prisma.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 5, archived: false, quantity: { gte: 3 } },
+        data: { quantity: { decrement: 3 } },
+      })
+      expect(prisma.order.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: OrderStatus.PENDING, refundedAt: null } }),
+      )
+    })
+
+    it('does not reopen an order that was cancelled before the purchase was paid', async () => {
+      prisma.order.findUnique.mockResolvedValue(orderRow({ status: OrderStatus.CANCELLED }))
+      prisma.purchase.update.mockResolvedValue({ ...purchase, paymentStatus: PaymentStatus.PAID })
+
+      await expect(service.updateStatus(admin, 1, OrderStatus.PENDING)).rejects.toThrow(BadRequestException)
+      expect(prisma.product.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('checks the transition against the status read under the lock', async () => {
+      prisma.order.findUnique.mockResolvedValue(orderRow({}))
+      prisma.order.findUniqueOrThrow.mockResolvedValue(orderRow({ status: OrderStatus.CANCELLED }))
+
+      await expect(service.updateStatus(customer, 1, OrderStatus.CANCELLED)).rejects.toThrow(ForbiddenException)
+      expect(prisma.product.update).not.toHaveBeenCalled()
     })
 
     it('does NOT touch stock on a non-cancel transition', async () => {
       prisma.order.findUnique.mockResolvedValue(orderRow({ status: OrderStatus.PENDING }))
-      prisma.order.update.mockResolvedValue({ id: 1, status: OrderStatus.PROCESSING })
+      prisma.order.update.mockResolvedValue({ id: 1, purchase, status: OrderStatus.PROCESSING })
 
       await service.updateStatus(supplier1, 1, OrderStatus.PROCESSING)
 
@@ -282,69 +379,33 @@ describe('OrdersService', () => {
 
     it('runs the status change (and any restock) in a transaction', async () => {
       prisma.order.findUnique.mockResolvedValue(orderRow({ status: OrderStatus.PENDING }))
-      prisma.order.update.mockResolvedValue({ id: 1 })
+      prisma.order.update.mockResolvedValue({ id: 1, purchase })
       await service.updateStatus(admin, 1, OrderStatus.PROCESSING)
       expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     })
   })
 
-  // ─── updatePaymentStatus ─────────────────────────────────────────────────────
+  // ─── payment (delegated to the purchase) ─────────────────────────────────────
 
-  describe('updatePaymentStatus', () => {
-    const row = { id: 1, customerId: customer.id, supplierId: supplier1.id }
+  describe('payment', () => {
+    const row = { id: 1, purchaseId: 7, customerId: customer.id, supplierId: supplier1.id, purchase }
 
-    it('forbids customers from changing the payment status', async () => {
+    it('sets the payment status of the whole purchase', async () => {
       prisma.order.findUnique.mockResolvedValue(row)
-      await expect(service.updatePaymentStatus(customer, 1, PaymentStatus.PAID)).rejects.toThrow(ForbiddenException)
+      await service.updatePaymentStatus(admin, 1, PaymentStatus.PAID)
+      expect(purchases.setPaymentStatus).toHaveBeenCalledWith(7, PaymentStatus.PAID)
     })
 
-    it('lets a supplier mark their own order PAID', async () => {
+    it('pays the whole purchase', async () => {
       prisma.order.findUnique.mockResolvedValue(row)
-      prisma.order.update.mockResolvedValue({ id: 1, paymentStatus: PaymentStatus.PAID })
-
-      await service.updatePaymentStatus(supplier1, 1, PaymentStatus.PAID)
-
-      expect(prisma.order.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 1 }, data: { paymentStatus: PaymentStatus.PAID } }),
-      )
-    })
-
-    it('404s when a supplier targets an order that is not theirs', async () => {
-      prisma.order.findUnique.mockResolvedValue(row)
-      await expect(service.updatePaymentStatus(supplier2, 1, PaymentStatus.PAID)).rejects.toThrow(NotFoundException)
-    })
-  })
-
-  // ─── pay ─────────────────────────────────────────────────────────────────────
-
-  describe('pay', () => {
-    const row = { id: 1, customerId: customer.id, supplierId: supplier1.id }
-
-    it('marks an unpaid or declined order as PAID', async () => {
-      prisma.order.findUnique.mockResolvedValue(row)
-
       await service.pay(customer, 1)
-
-      expect(prisma.order.updateMany).toHaveBeenCalledWith({
-        where: {
-          id: 1,
-          status: { not: OrderStatus.CANCELLED },
-          paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.DECLINED] },
-        },
-        data: { paymentStatus: PaymentStatus.PAID },
-      })
-    })
-
-    it('rejects an order that is not payable', async () => {
-      prisma.order.findUnique.mockResolvedValue(row)
-      prisma.order.updateMany.mockResolvedValue({ count: 0 })
-      await expect(service.pay(customer, 1)).rejects.toThrow(BadRequestException)
+      expect(purchases.pay).toHaveBeenCalledWith(customer, 7)
     })
 
     it("404s on another customer's order", async () => {
       prisma.order.findUnique.mockResolvedValue({ ...row, customerId: 31 })
       await expect(service.pay(customer, 1)).rejects.toThrow(NotFoundException)
-      expect(prisma.order.updateMany).not.toHaveBeenCalled()
+      expect(purchases.pay).not.toHaveBeenCalled()
     })
   })
 
@@ -358,6 +419,8 @@ describe('OrdersService', () => {
 
     const order = {
       id: 1,
+      purchaseId: 7,
+      purchase,
       customerId: customer.id,
       supplierId: supplier1.id,
       supplier: { id: supplier1.id, name: 'S1', email: 's1@x' },
@@ -365,12 +428,26 @@ describe('OrdersService', () => {
 
     it('returns the order to its customer without the supplier', async () => {
       prisma.order.findUnique.mockResolvedValue(order)
-      await expect(service.getOne(customer, 1)).resolves.toEqual({ id: 1, customerId: customer.id })
+      const result = await service.getOne(customer, 1)
+      expect(result).toMatchObject({ paymentStatus: PaymentStatus.UNPAID, purchase: { id: 7, code: 'ORD-00007' } })
+      expect(result).not.toHaveProperty('supplier')
+      expect(result).not.toHaveProperty('supplierId')
     })
 
-    it.each([admin, supplier1])('keeps the supplier for $role', async (user) => {
+    it('returns the order to its supplier without the purchase', async () => {
       prisma.order.findUnique.mockResolvedValue(order)
-      await expect(service.getOne(user, 1)).resolves.toEqual(order)
+      const result = await service.getOne(supplier1, 1)
+      expect(result).toMatchObject({ paymentStatus: PaymentStatus.UNPAID, supplier: order.supplier })
+      expect(result).not.toHaveProperty('purchase')
+      expect(result).not.toHaveProperty('purchaseId')
+    })
+
+    it('returns both to an admin', async () => {
+      prisma.order.findUnique.mockResolvedValue(order)
+      await expect(service.getOne(admin, 1)).resolves.toMatchObject({
+        supplier: order.supplier,
+        purchase: { id: 7, code: 'ORD-00007' },
+      })
     })
   })
 
@@ -403,18 +480,21 @@ describe('OrdersService', () => {
         expect.objectContaining({
           where: {
             status: OrderStatus.SHIPPED,
-            paymentStatus: PaymentStatus.PAID,
-            code: { contains: '020-', mode: 'insensitive' },
+            purchase: { paymentStatus: PaymentStatus.PAID },
+            OR: [
+              { code: { contains: '020-', mode: 'insensitive' } },
+              { purchase: { code: { contains: '020-', mode: 'insensitive' } } },
+            ],
           },
         }),
       )
     })
 
     it('returns a paginated envelope', async () => {
-      prisma.order.findMany.mockResolvedValue([{ id: 1 }])
+      prisma.order.findMany.mockResolvedValue([{ id: 1, purchase }])
       prisma.order.count.mockResolvedValue(1)
       const result = await service.list(admin, listDto)
-      expect(result).toEqual({ data: [{ id: 1 }], total: 1, page: 1, pageSize: 20, pageCount: 1 })
+      expect(result).toMatchObject({ data: [{ id: 1 }], total: 1, page: 1, pageSize: 20, pageCount: 1 })
     })
   })
 
@@ -425,9 +505,10 @@ describe('OrdersService', () => {
     })
 
     it('deletes an existing order', async () => {
-      prisma.order.findUnique.mockResolvedValue({ id: 1 })
+      prisma.order.findUnique.mockResolvedValue({ id: 1, purchaseId: 7 })
       await expect(service.remove(1)).resolves.toEqual({ ok: true })
       expect(prisma.order.delete).toHaveBeenCalledWith({ where: { id: 1 } })
+      expect(prisma.purchase.deleteMany).toHaveBeenCalledWith({ where: { id: 7, orders: { none: {} } } })
     })
   })
 })

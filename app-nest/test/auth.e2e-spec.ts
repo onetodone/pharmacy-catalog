@@ -1,5 +1,5 @@
 import request from 'supertest'
-import { createE2EApp, E2EContext, resetDatabase } from './utils/e2e-app'
+import { bearerFor, createE2EApp, E2EContext, resetDatabase } from './utils/e2e-app'
 import { seedWorld, TEST_PASSWORD } from './utils/fixtures'
 
 const REFRESH_COOKIE = /(^|;|\s)refreshToken=/
@@ -180,5 +180,22 @@ describe('Auth (e2e)', () => {
       const token = await tokenFor('admin')
       await request(ctx.server).get('/api/users').set('Authorization', `Bearer ${token}`).expect(200)
     })
+  })
+
+  it('signs a user out everywhere when an admin sets a new password', async () => {
+    const asCustomer = await bearerFor(ctx, 'customer1')
+    const asAdmin = await bearerFor(ctx, 'admin')
+    const { id } = await ctx.prisma.user.findUniqueOrThrow({ where: { login: 'customer1' } })
+    const me = (as: string) => request(ctx.server).get('/api/auth/me').set('Authorization', as)
+
+    await me(asCustomer).expect(200)
+    await request(ctx.server)
+      .patch(`/api/users/${id}`)
+      .set('Authorization', asAdmin)
+      .send({ password: 'newPassword1' })
+      .expect(200)
+
+    await me(asCustomer).expect(401)
+    await me(asAdmin).expect(200)
   })
 })

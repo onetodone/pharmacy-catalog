@@ -21,7 +21,17 @@ export async function createE2EApp(): Promise<E2EContext> {
   return { app, prisma: app.get(PrismaService), server: app.getHttpServer() }
 }
 
-const TABLES = ['order_items', 'orders', 'products', 'posts', 'sessions', 'manufacturers', 'categories', 'users']
+const TABLES = [
+  'order_items',
+  'orders',
+  'purchases',
+  'products',
+  'posts',
+  'sessions',
+  'manufacturers',
+  'categories',
+  'users',
+]
 
 export async function resetDatabase(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${TABLES.map((t) => `"${t}"`).join(', ')} RESTART IDENTITY CASCADE`)

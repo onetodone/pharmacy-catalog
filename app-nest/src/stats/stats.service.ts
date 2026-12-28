@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { OrderStatus, Prisma, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthUser } from '../common/auth-user'
+import { omit } from '../common/omit'
 import { LOW_STOCK_THRESHOLD } from '../common/stock'
 
 @Injectable()
@@ -20,7 +21,7 @@ export class StatsService {
       }),
       this.prisma.order.groupBy({ by: ['status'], where: orderWhere, _count: { _all: true } }),
       this.prisma.order.aggregate({
-        where: { ...orderWhere, paymentStatus: 'PAID' },
+        where: { ...orderWhere, status: { not: OrderStatus.CANCELLED }, purchase: { paymentStatus: 'PAID' } },
         _sum: { totalPrice: true },
       }),
       this.prisma.order.findMany({
@@ -30,6 +31,7 @@ export class StatsService {
         include: {
           customer: { select: { name: true } },
           supplier: { select: { name: true } },
+          purchase: { select: { paymentStatus: true } },
         },
       }),
       this.prisma.post.findMany({
@@ -56,7 +58,10 @@ export class StatsService {
       orderCount: Object.values(ordersByStatus).reduce((a, b) => a + b, 0),
       ordersByStatus,
       paidRevenue: Number(revenueAgg._sum.totalPrice ?? 0),
-      recentOrders,
+      recentOrders: recentOrders.map(({ purchase, ...order }) => ({
+        ...(isAdmin ? order : omit(order, 'purchaseId')),
+        paymentStatus: purchase.paymentStatus,
+      })),
       latestPosts,
       usersByRole,
     }

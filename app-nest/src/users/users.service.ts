@@ -8,6 +8,7 @@ import {
 import { Prisma, User } from '@prisma/client'
 import * as bcrypt from 'bcryptjs'
 import { PrismaService } from '../prisma/prisma.service'
+import { AuthUser } from '../common/auth-user'
 import { paginate, Paginated } from '../common/dto/pagination.dto'
 import { publicUser } from '../auth/auth.service'
 import { ChangePasswordDto, CreateUserDto, ListUsersDto, UpdateMeDto, UpdateUserDto } from './dto/user.dto'
@@ -69,13 +70,13 @@ export class UsersService {
     return publicUser(user)
   }
 
-  async update(actingUserId: number, id: number, dto: UpdateUserDto): Promise<PublicUser> {
+  async update(actor: AuthUser, id: number, dto: UpdateUserDto): Promise<PublicUser> {
     const target = await this.getOrFail(id)
 
-    if (id === actingUserId && dto.role && dto.role !== target.role) {
+    if (id === actor.id && dto.role && dto.role !== target.role) {
       throw new ForbiddenException('You cannot change your own role')
     }
-    if (id === actingUserId && dto.banned === true) {
+    if (id === actor.id && dto.banned === true) {
       throw new ForbiddenException('You cannot ban yourself')
     }
 
@@ -102,7 +103,11 @@ export class UsersService {
     }
     if (dto.password) data.passwordHash = await bcrypt.hash(dto.password, 10)
 
-    const updated = await this.prisma.user.update({ where: { id }, data })
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id }, data }),
+      // A new password signs the user out everywhere, except the admin's own current session.
+      ...(dto.password ? [this.prisma.session.deleteMany({ where: { userId: id, NOT: { id: actor.sid } } })] : []),
+    ])
     return publicUser(updated)
   }
 

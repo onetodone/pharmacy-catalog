@@ -63,7 +63,7 @@ export class UsersController {
   @Roles(Role.ADMIN)
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
-    return this.service.update(user.id, id, dto)
+    return this.service.update(user, id, dto)
   }
 
   @Roles(Role.ADMIN)

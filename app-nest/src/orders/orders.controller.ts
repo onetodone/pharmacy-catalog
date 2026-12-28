@@ -42,7 +42,7 @@ export class OrdersController {
     return this.service.updateStatus(user, id, dto.status)
   }
 
-  @Roles(Role.ADMIN, Role.SUPPLIER)
+  @Roles(Role.ADMIN)
   @Patch(':id/payment-status')
   updatePaymentStatus(
     @CurrentUser() user: AuthUser,
