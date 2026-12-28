@@ -61,6 +61,10 @@ const AdminOrdersPage = lazyPage(
   () => import('@/pages/admin/AdminOrdersPage'),
   'AdminOrdersPage',
 )
+const PayoutsPage = lazyPage(
+  () => import('@/pages/admin/PayoutsPage'),
+  'PayoutsPage',
+)
 const UsersPage = lazyPage(() => import('@/pages/admin/UsersPage'), 'UsersPage')
 const AdminNewsPage = lazyPage(
   () => import('@/pages/admin/AdminNewsPage'),
@@ -107,6 +111,7 @@ export function App() {
           <Route path="products/new" element={<ProductFormPage />} />
           <Route path="products/:id" element={<ProductFormPage />} />
           <Route path="orders" element={<AdminOrdersPage />} />
+          <Route path="payouts" element={<PayoutsPage />} />
           <Route
             path="categories"
             element={

@@ -54,6 +54,7 @@ export function useUpdateOrderStatus() {
       qc.invalidateQueries({ queryKey: ['purchases'] })
       qc.invalidateQueries({ queryKey: ['orders'] })
       qc.invalidateQueries({ queryKey: ['stats'] })
+      qc.invalidateQueries({ queryKey: ['payouts'] })
       toast.success('Order status updated')
     },
     onError: (err) => toast.error(apiError(err, 'Could not update status')),
@@ -73,6 +74,7 @@ export function useUpdatePaymentStatus() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['orders'] })
       qc.invalidateQueries({ queryKey: ['stats'] })
+      qc.invalidateQueries({ queryKey: ['payouts'] })
       toast.success('Payment status updated')
     },
     onError: (err) =>
