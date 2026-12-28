@@ -11,6 +11,7 @@ import { ManufacturersModule } from './manufacturers/manufacturers.module'
 import { ProductsModule } from './products/products.module'
 import { OrdersModule } from './orders/orders.module'
 import { PurchasesModule } from './purchases/purchases.module'
+import { InvoicesModule } from './invoices/invoices.module'
 import { PayoutsModule } from './payouts/payouts.module'
 import { PostsModule } from './posts/posts.module'
 import { StatsModule } from './stats/stats.module'
@@ -33,6 +34,7 @@ import { uploadsRoot } from './common/upload'
     ProductsModule,
     OrdersModule,
     PurchasesModule,
+    InvoicesModule,
     PayoutsModule,
     PostsModule,
     StatsModule,
