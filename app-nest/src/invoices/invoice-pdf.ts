@@ -90,32 +90,54 @@ function drawParties(doc: PDFKit.PDFDocument, { seller, customer }: Invoice) {
   doc.y = bottom + 24
 }
 
+/**
+ * Draws the table by hand: `doc.table()` measures a wrapped cell wider than it
+ * draws it, which can cut off the end of a long product name.
+ */
 function drawLines(doc: PDFKit.PDFDocument, { lines }: Invoice) {
-  doc.font('regular').fontSize(9).fillColor(TEXT)
-  doc.table({
-    columnStyles: [
-      { width: '*' },
-      { width: 50, align: { x: 'right' } },
-      { width: 80, align: { x: 'right' } },
-      { width: 85, align: { x: 'right' } },
-    ],
-    rowStyles: (row) => ({
-      border: [0, 0, 1, 0],
-      borderColor: LINE,
-      padding: [7, 4],
-      ...(row === 0 && { font: { src: 'bold', size: 8 }, textColor: MUTED }),
-      ...(row > 0 && lines[row - 1].refunded && { textColor: MUTED }),
-    }),
-    data: [
-      ['PRODUCT', 'QTY', 'UNIT PRICE', 'TOTAL'],
-      ...lines.map((line) => [
-        `${line.name} (${line.code})${line.refunded ? ' — refunded' : ''}`,
-        String(line.quantity),
-        money(line.price),
-        money(line.total),
-      ]),
-    ],
-  })
+  const cellPadding = 4
+  const rowPadding = 7
+  const numberWidths = [50, 80, 85]
+  const nameWidth = contentWidth(doc) - numberWidths.reduce((sum, width) => sum + width, 0)
+
+  const nameOptions = { width: nameWidth - 2 * cellPadding }
+  const rowHeight = (name: string) => doc.heightOfString(name, nameOptions) + 2 * rowPadding
+
+  const drawRow = ([name, ...numbers]: string[], color: string) => {
+    const top = doc.y
+    const height = rowHeight(name)
+    doc.fillColor(color).text(name, MARGIN + cellPadding, top + rowPadding, nameOptions)
+    let left = MARGIN + nameWidth
+    numbers.forEach((value, i) => {
+      doc.text(value, left + cellPadding, top + rowPadding, {
+        width: numberWidths[i] - 2 * cellPadding,
+        align: 'right',
+      })
+      left += numberWidths[i]
+    })
+    doc
+      .moveTo(MARGIN, top + height)
+      .lineTo(MARGIN + contentWidth(doc), top + height)
+      .strokeColor(LINE)
+      .stroke()
+    doc.x = MARGIN
+    doc.y = top + height
+  }
+  const drawHeadings = () => {
+    doc.font('bold').fontSize(8)
+    drawRow(['PRODUCT', 'QTY', 'UNIT PRICE', 'TOTAL'], MUTED)
+    doc.font('regular').fontSize(9)
+  }
+
+  drawHeadings()
+  for (const line of lines) {
+    const name = `${line.name} (${line.code})${line.refunded ? ' — refunded' : ''}`
+    if (doc.y + rowHeight(name) > doc.page.height - MARGIN) {
+      doc.addPage()
+      drawHeadings()
+    }
+    drawRow([name, String(line.quantity), money(line.price), money(line.total)], line.refunded ? MUTED : TEXT)
+  }
 }
 
 function drawTotals(doc: PDFKit.PDFDocument, invoice: Invoice) {
