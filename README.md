@@ -169,7 +169,7 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 | `purchases` | `GET`, `GET /:id`, `POST /:id/pay` (demo payment), `GET /:id/invoice` (PDF) | CUSTOMER (own) · invoice: also ADMIN |
 | `payouts` | `GET`, `GET /summary` · `POST /orders/:id/pay`, `POST /orders/:id/undo`, `POST /suppliers/:id/pay` | read: ADMIN + SUPPLIER (own) · write: ADMIN |
 | `posts` | `GET`, `GET /:id` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
-| `stats` | `GET /stats/overview` (dashboard aggregates) | ADMIN + SUPPLIER (own scope) |
+| `stats` | `GET /stats/overview` (dashboard aggregates), `GET /stats/sales?period=30d\|12w\|12m\|year\|all` (sales statistics) | ADMIN + SUPPLIER (own scope) |
 | `health` | `GET /health` | public |
 
 **Role scoping**: `SUPPLIER` sees only their own products / orders / stats; `CUSTOMER` sees
@@ -247,7 +247,8 @@ src/
     auth/                 LoginPage · RegisterPage
     shop/                 Catalog · Cart · Checkout · ShopOrders · ShopProfile · News · NewsItem
     admin/                Dashboard · AdminProducts · ProductForm · Categories · Manufacturers ·
-                          AdminOrders · Payouts · Users · AdminNews · AdminProfile
+                          AdminOrders · Payouts · Statistics · Users · AdminNews ·
+                          AdminProfile
 ```
 
 ### Routing
@@ -286,8 +287,8 @@ pnpm --filter ./app-vite typecheck    # tsc -b
 | Role | Area | Can see / do |
 |---|---|---|
 | `CUSTOMER` | Storefront (`/`) | Catalog, cart, checkout, own orders and their demo payment, profile, news. Never sees which supplier sells a product. Self-registration held until an admin approves the account. |
-| `SUPPLIER` | Admin panel (`/admin`) | Dashboard (own scope), own products (CRUD + cover upload), orders placed against them, own payouts (read-only), own profile. |
-| `ADMIN` | Admin panel (`/admin`) | Everything: all products / orders / payouts / users, categories, manufacturers, news, platform dashboard. |
+| `SUPPLIER` | Admin panel (`/admin`) | Dashboard (own scope), own products (CRUD + cover upload), orders placed against them, own payouts (read-only), own sales statistics, own profile. |
+| `ADMIN` | Admin panel (`/admin`) | Everything: all products / orders / payouts / users, categories, manufacturers, news, platform dashboard, sales statistics by supplier and customer. |
 
 ---
 
@@ -319,6 +320,9 @@ pnpm --filter ./app-vite typecheck    # tsc -b
   transferred. An admin pays one order or everything due to a supplier; the latter is refused when
   the amount has changed since it was shown. An order that is paid out cannot be cancelled, deleted
   or set back to unpaid until its payout is undone.
+- **Sales statistics** count paid orders that are not cancelled, by the date they were placed (UTC).
+  Only the breakdown by status includes every order of the period. A supplier gets figures for
+  their own orders, without suppliers or customers.
 - `MIN_ORDER_TOTAL` (per-supplier order total) is enforced at checkout when `> 0`.
 
 ---
