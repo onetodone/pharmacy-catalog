@@ -58,6 +58,9 @@ export interface Product {
   owner: { id: number; name: string }
 }
 
+/** Product as the API returns it to customers: without the supplier. */
+export type CatalogProduct = Omit<Product, 'owner' | 'ownerId'>
+
 export interface OrderItem {
   id: number
   orderId: number
@@ -83,6 +86,9 @@ export interface Order {
   customer: { id: number; name: string; email: string }
   supplier: { id: number; name: string; email: string }
 }
+
+/** Order as the API returns it to customers: without the supplier. */
+export type CustomerOrder = Omit<Order, 'supplier' | 'supplierId'>
 
 export interface Post {
   id: number

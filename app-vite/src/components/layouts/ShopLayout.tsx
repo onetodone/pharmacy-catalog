@@ -1,4 +1,10 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom'
 import {
   LogOut,
   Menu,
@@ -30,7 +36,10 @@ const links = [
 export function ShopLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const cartCount = useCart((s) => s.lines.reduce((n, l) => n + l.quantity, 0))
+  const showFloatingCart =
+    cartCount > 0 && !['/cart', '/checkout'].includes(pathname)
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -68,7 +77,7 @@ export function ShopLayout() {
                   cn(
                     'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
                     isActive
-                      ? 'bg-secondary text-secondary-foreground'
+                      ? 'bg-primary/10 text-primary'
                       : 'text-muted-foreground hover:text-foreground',
                   )
                 }
@@ -114,11 +123,22 @@ export function ShopLayout() {
           </div>
         </div>
       </header>
-      <main className="container py-8">
+      <main className={cn('container py-8', showFloatingCart && 'pb-24')}>
         <PageBoundary>
           <Outlet />
         </PageBoundary>
       </main>
+      {showFloatingCart && (
+        <Button
+          asChild
+          size="icon"
+          className="fixed right-6 bottom-6 z-40 h-14 w-14 rounded-full shadow-lg [&_svg]:size-6"
+        >
+          <Link to="/cart" aria-label={`Open cart, ${cartCount} items`}>
+            <ShoppingCart />
+          </Link>
+        </Button>
+      )}
     </div>
   )
 }

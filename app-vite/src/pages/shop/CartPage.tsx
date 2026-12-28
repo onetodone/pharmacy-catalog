@@ -2,10 +2,10 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { useCart } from '@/lib/cart'
 import { money } from '@/lib/format'
-import { assetUrl } from '@/lib/api'
 import { PageHeader } from '@/components/PageHeader'
+import { ProductThumb } from '@/components/ProductThumb'
+import { QuantityInput } from '@/components/QuantityInput'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   Table,
@@ -41,19 +41,29 @@ export function CartPage() {
     <div>
       <PageHeader
         title="Your cart"
-        description="Items are grouped by supplier at checkout."
+        description="Check quantities before you place the order."
       />
+      <div className="sticky top-14 z-30 -mx-2 mb-4 flex items-center gap-4 rounded-b-lg border bg-background p-2 pl-4 shadow-sm">
+        <span className="text-sm text-muted-foreground">
+          {lines.length} product{lines.length === 1 ? '' : 's'}
+        </span>
+        <span className="ml-auto text-lg font-semibold">
+          {money(totalPrice())}
+        </span>
+        <Button size="sm" onClick={() => navigate('/checkout')}>
+          Checkout
+        </Button>
+      </div>
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table className="min-w-[44rem] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>Product</TableHead>
-                <TableHead>Supplier</TableHead>
-                <TableHead>Price</TableHead>
-                <TableHead className="w-32">Quantity</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead />
+                <TableHead className="w-32">Price</TableHead>
+                <TableHead className="w-36">Quantity</TableHead>
+                <TableHead className="w-36 text-right">Total</TableHead>
+                <TableHead className="w-16" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -61,15 +71,7 @@ export function CartPage() {
                 <TableRow key={l.productId}>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      {l.cover ? (
-                        <img
-                          src={assetUrl(l.cover)}
-                          alt=""
-                          className="h-10 w-10 rounded object-cover"
-                        />
-                      ) : (
-                        <div className="h-10 w-10 rounded bg-muted" />
-                      )}
+                      <ProductThumb cover={l.cover} />
                       <div>
                         <div className="font-medium">{l.name}</div>
                         <div className="text-xs text-muted-foreground">
@@ -78,20 +80,13 @@ export function CartPage() {
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {l.supplierName}
-                  </TableCell>
                   <TableCell>{money(l.price)}</TableCell>
                   <TableCell>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={l.maxQuantity}
+                    <QuantityInput
+                      className="w-fit"
                       value={l.quantity}
-                      onChange={(e) =>
-                        setQuantity(l.productId, Number(e.target.value))
-                      }
-                      className="h-8 w-20"
+                      max={l.maxQuantity}
+                      onChange={(q) => setQuantity(l.productId, q)}
                     />
                   </TableCell>
                   <TableCell className="text-right font-medium">
@@ -101,6 +96,7 @@ export function CartPage() {
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={`Remove ${l.name}`}
                       onClick={() => remove(l.productId)}
                     >
                       <Trash2 className="text-destructive" />
@@ -112,16 +108,6 @@ export function CartPage() {
           </Table>
         </CardContent>
       </Card>
-
-      <div className="mt-6 flex items-center justify-end gap-6">
-        <div className="text-right">
-          <div className="text-sm text-muted-foreground">Subtotal</div>
-          <div className="text-xl font-semibold">{money(totalPrice())}</div>
-        </div>
-        <Button onClick={() => navigate('/checkout')}>
-          Proceed to checkout
-        </Button>
-      </div>
     </div>
   )
 }

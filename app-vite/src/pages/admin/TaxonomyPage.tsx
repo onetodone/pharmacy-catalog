@@ -29,6 +29,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useConfirm } from '@/context/confirm'
+import { SearchInput } from '@/components/SearchInput'
+import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/sonner'
 
 export function TaxonomyPage({
@@ -44,11 +47,17 @@ export function TaxonomyPage({
   const [editing, setEditing] = useState<Category | null>(null)
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
+  const [search, setSearch] = useState('')
+  const confirm = useConfirm()
 
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: [resource],
     queryFn: async () => (await api.get<Category[]>(`/${resource}`)).data,
   })
+
+  const rows = data?.filter((row) =>
+    row.name.toLowerCase().includes(search.trim().toLowerCase()),
+  )
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: [resource] })
@@ -90,6 +99,7 @@ export function TaxonomyPage({
     <div>
       <PageHeader
         title={title}
+        description={`${singular} names used to group and filter products.`}
         actions={
           <Button
             onClick={() => {
@@ -102,27 +112,50 @@ export function TaxonomyPage({
         }
       />
 
+      <div className="mb-4">
+        <SearchInput
+          className="w-full sm:w-64"
+          placeholder="Search by name"
+          value={search}
+          onChange={setSearch}
+        />
+      </div>
+
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead className="text-right">Products</TableHead>
-                <TableHead />
+                <TableHead className="w-28 text-right">Products</TableHead>
+                <TableHead className="w-16" />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data?.map((row) => (
+              {isPending &&
+                Array.from({ length: 5 }).map((_, i) => (
+                  <TableRow key={i}>
+                    <TableCell colSpan={3}>
+                      <Skeleton className="h-6 w-full" />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              {rows?.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="font-medium">{row.name}</TableCell>
+                  <TableCell className="truncate font-medium" title={row.name}>
+                    {row.name}
+                  </TableCell>
                   <TableCell className="text-right text-muted-foreground">
                     {row._count?.products ?? 0}
                   </TableCell>
                   <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Actions for ${row.name}`}
+                        >
                           <MoreVertical />
                         </Button>
                       </DropdownMenuTrigger>
@@ -137,7 +170,18 @@ export function TaxonomyPage({
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           className="text-destructive"
-                          onClick={() => remove.mutate(row.id)}
+                          disabled={!!row._count?.products}
+                          onClick={async () => {
+                            if (
+                              await confirm({
+                                title: `Delete ${row.name}?`,
+                                description: `The ${singular.toLowerCase()} will be permanently removed.`,
+                                confirmText: 'Delete',
+                                destructive: true,
+                              })
+                            )
+                              remove.mutate(row.id)
+                          }}
                         >
                           Delete
                         </DropdownMenuItem>
@@ -146,13 +190,15 @@ export function TaxonomyPage({
                   </TableCell>
                 </TableRow>
               ))}
-              {data && data.length === 0 && (
+              {rows?.length === 0 && (
                 <TableRow>
                   <TableCell
                     colSpan={3}
                     className="py-12 text-center text-muted-foreground"
                   >
-                    Nothing here yet.
+                    {search
+                      ? 'Nothing matches your search.'
+                      : 'Nothing here yet.'}
                   </TableCell>
                 </TableRow>
               )}

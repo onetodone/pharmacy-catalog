@@ -1,19 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { PackageSearch, Plus } from 'lucide-react'
-import { api } from '@/lib/api'
-import { assetUrl } from '@/lib/api'
+import { Filter, PackageSearch, RotateCcw, X } from 'lucide-react'
+import { api, assetUrl } from '@/lib/api'
 import { money } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { useCart } from '@/lib/cart'
+import { useListParams } from '@/lib/list-params'
 import { useCategories, useManufacturers } from '@/lib/queries'
-import type { Paginated, Product } from '@/lib/types'
+import type { CatalogProduct, Category, Paginated } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { AddToCart } from '@/components/AddToCart'
 import { PageHeader } from '@/components/PageHeader'
-import { Pagination } from '@/components/Pagination'
+import { PageNav, PageSizeSelect } from '@/components/Pagination'
+import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog,
@@ -29,108 +29,72 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { toast } from '@/components/ui/sonner'
 
 const ALL = 'all'
-const MAX_QTY = 20
+const PAGE_SIZES = [12, 24, 48, 96] as const
+const GRID = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
 
-function QuantitySelect({
-  value,
-  onValueChange,
-  max,
-  disabled,
+function ProductCover({
+  product,
   className,
 }: {
-  value: string
-  onValueChange: (value: string) => void
-  max: number
-  disabled?: boolean
+  product: CatalogProduct
   className?: string
 }) {
-  const cap = Math.min(Math.max(max, 1), MAX_QTY)
   return (
-    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger className={cn('w-[4.5rem] shrink-0', className)}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {Array.from({ length: cap }, (_, i) => i + 1).map((n) => (
-          <SelectItem key={n} value={String(n)}>
-            {n}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <div
+      className={cn(
+        'relative flex w-full items-center justify-center overflow-hidden bg-white',
+        className,
+      )}
+    >
+      {product.cover ? (
+        <img
+          src={assetUrl(product.cover)}
+          alt={product.name}
+          loading="lazy"
+          className="h-full w-full object-contain p-3"
+        />
+      ) : (
+        <PackageSearch className="h-10 w-10 text-slate-300" />
+      )}
+      <div className="absolute right-3 bottom-2 flex gap-1.5 text-xs font-medium text-white">
+        <span className="rounded bg-slate-800 px-2 py-0.5">{product.code}</span>
+        <span className="rounded bg-slate-500 px-2 py-0.5">
+          {product.manufacturer.name}
+        </span>
+      </div>
+    </div>
   )
 }
 
 function ProductCard({
   product,
   onOpen,
-  onAdd,
 }: {
-  product: Product
+  product: CatalogProduct
   onOpen: () => void
-  onAdd: (quantity: number) => void
 }) {
-  const price = Number(product.price)
-  const out = product.quantity <= 0
-  const [qty, setQty] = useState('1')
-
   return (
     <Card className="flex flex-col overflow-hidden">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-muted"
-      >
-        {product.cover ? (
-          <img
-            src={assetUrl(product.cover)}
-            alt={product.name}
-            className="absolute inset-0 h-full w-full object-contain"
-          />
-        ) : (
-          <PackageSearch className="h-10 w-10 text-muted-foreground" />
-        )}
-      </button>
-      <CardContent className="flex flex-1 flex-col gap-2 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            className="text-left font-medium hover:underline"
-            onClick={onOpen}
-          >
-            {product.name}
-          </button>
-          <span className="font-semibold whitespace-nowrap">
-            {money(price)}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-1 text-xs">
-          <Badge variant="outline">{product.category.name}</Badge>
-          <Badge variant="outline">{product.manufacturer.name}</Badge>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {product.code} · {product.owner.name}
+      <ProductCover product={product} className="h-44" />
+      <CardContent className="flex flex-1 flex-col p-4 pt-3">
+        <h2 className="leading-snug font-medium">{product.name}</h2>
+        <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+          {product.category.name}
         </p>
-        <div className="mt-auto flex items-center gap-2 pt-2">
-          <span
-            className={cn(
-              'mr-auto text-xs',
-              out ? 'text-destructive' : 'text-muted-foreground',
-            )}
-          >
-            {out ? 'Out of stock' : `${product.quantity} in stock`}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <span className="font-semibold whitespace-nowrap">
+            {money(product.price)}
           </span>
-          <QuantitySelect
-            value={qty}
-            onValueChange={setQty}
-            max={product.quantity}
-            disabled={out}
-          />
-          <Button size="sm" disabled={out} onClick={() => onAdd(Number(qty))}>
-            <Plus /> Add
+          <AddToCart product={product} />
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">
+            {product.quantity > 0 && `${product.quantity} in stock`}
+          </span>
+          <Button variant="outline" size="sm" onClick={onOpen}>
+            Details
           </Button>
         </div>
       </CardContent>
@@ -138,107 +102,86 @@ function ProductCard({
   )
 }
 
-function ProductDetail({
-  product,
-  onAdd,
+function FilterSelect({
+  id,
+  label,
+  allLabel,
+  value,
+  options,
+  onChange,
 }: {
-  product: Product
-  onAdd: (quantity: number) => void
+  id: string
+  label: string
+  allLabel: string
+  value: string | null
+  options: Category[] | undefined
+  onChange: (value: string | undefined) => void
 }) {
-  const out = product.quantity <= 0
-  const [qty, setQty] = useState('1')
-
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{product.name}</DialogTitle>
-        <DialogDescription>
-          {product.code} · {product.category.name} · {product.manufacturer.name}
-        </DialogDescription>
-      </DialogHeader>
-      {product.cover && (
-        <img
-          src={assetUrl(product.cover)}
-          alt={product.name}
-          className="max-h-60 w-full rounded-md object-contain"
-        />
-      )}
-      <p className="text-sm text-muted-foreground">{product.description}</p>
-      <div className="flex items-center justify-between">
-        <span className="text-lg font-semibold">{money(product.price)}</span>
-        <span className="text-sm text-muted-foreground">
-          Supplier: {product.owner.name}
-        </span>
-      </div>
-      <div className="flex items-center gap-2 pt-2">
-        <span className="mr-auto text-xs text-muted-foreground">
-          {out ? 'Out of stock' : `${product.quantity} in stock`}
-        </span>
-        <QuantitySelect
-          value={qty}
-          onValueChange={setQty}
-          max={product.quantity}
-          disabled={out}
-        />
-        <Button disabled={out} onClick={() => onAdd(Number(qty))}>
-          <Plus /> Add
-        </Button>
-      </div>
-    </>
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select
+        value={value ?? ALL}
+        onValueChange={(v) => onChange(v === ALL ? undefined : v)}
+      >
+        <SelectTrigger id={id} className="w-full sm:w-56">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>{allLabel}</SelectItem>
+          {options?.map((o) => (
+            <SelectItem key={o.id} value={String(o.id)}>
+              {o.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }
 
 export function CatalogPage() {
-  const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
-  const [categoryId, setCategoryId] = useState(ALL)
-  const [manufacturerId, setManufacturerId] = useState(ALL)
-  const [detail, setDetail] = useState<Product | null>(null)
+  const { params, page, pageSize, update, setPage, setPageSize } =
+    useListParams(PAGE_SIZES, 24)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [detail, setDetail] = useState<CatalogProduct | null>(null)
+
+  const search = params.get('q') ?? ''
+  const category = params.get('category')
+  const manufacturer = params.get('manufacturer')
+  const activeFilters = [category, manufacturer].filter(Boolean).length
 
   const categories = useCategories()
   const manufacturers = useManufacturers()
-  const add = useCart((s) => s.add)
 
-  const params = useMemo(
-    () => ({
-      page,
-      pageSize: 12,
-      search: search || undefined,
-      categoryId: categoryId === ALL ? undefined : Number(categoryId),
-      manufacturerId:
-        manufacturerId === ALL ? undefined : Number(manufacturerId),
-    }),
-    [page, search, categoryId, manufacturerId],
-  )
+  const query = {
+    page,
+    pageSize,
+    search: search || undefined,
+    categoryId: Number(category) || undefined,
+    manufacturerId: Number(manufacturer) || undefined,
+  }
 
-  const { data, isPending } = useQuery({
-    queryKey: ['catalog', params],
+  const { data, isPending, isError, isPlaceholderData } = useQuery({
+    queryKey: ['catalog', query],
     queryFn: async () =>
-      (await api.get<Paginated<Product>>('/products', { params })).data,
+      (
+        await api.get<Paginated<CatalogProduct>>('/products', {
+          params: query,
+        })
+      ).data,
     placeholderData: keepPreviousData,
   })
 
-  const resetPageAnd = (fn: () => void) => {
-    setPage(1)
-    fn()
-  }
-
-  const addToCart = (p: Product, quantity: number) => {
-    add(
-      {
-        productId: p.id,
-        name: p.name,
-        code: p.code,
-        price: Number(p.price),
-        cover: p.cover,
-        supplierId: p.owner.id,
-        supplierName: p.owner.name,
-        maxQuantity: p.quantity,
-      },
-      quantity,
-    )
-    toast.success(`${p.name} × ${quantity} added to cart`)
-  }
+  const nav = (className?: string) => (
+    <PageNav
+      page={page}
+      pageCount={data?.pageCount ?? 1}
+      onPage={setPage}
+      className={className}
+    />
+  )
+  const first = data && data.data.length > 0 ? (page - 1) * pageSize + 1 : 0
 
   return (
     <div>
@@ -247,71 +190,101 @@ export function CatalogPage() {
         description="Browse products, add them to your cart and place an order."
       />
 
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Input
-          placeholder="Search by name or code…"
-          className="max-w-xs"
-          value={search}
-          onChange={(e) => resetPageAnd(() => setSearch(e.target.value))}
-        />
-        <Select
-          value={categoryId}
-          onValueChange={(v) => resetPageAnd(() => setCategoryId(v))}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder="Category" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All categories</SelectItem>
-            {categories.data?.map((c) => (
-              <SelectItem key={c.id} value={String(c.id)}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={manufacturerId}
-          onValueChange={(v) => resetPageAnd(() => setManufacturerId(v))}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder="Manufacturer" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All manufacturers</SelectItem>
-            {manufacturers.data?.map((m) => (
-              <SelectItem key={m.id} value={String(m.id)}>
-                {m.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="sticky top-14 z-30 -mx-2 mb-4 rounded-b-lg border bg-background p-2 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={filtersOpen || activeFilters ? 'default' : 'outline'}
+            size="sm"
+            aria-expanded={filtersOpen}
+            aria-controls="catalog-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            {filtersOpen ? <X /> : <Filter />}
+            Filters{activeFilters > 0 && ` (${activeFilters})`}
+          </Button>
+          <SearchInput
+            className="min-w-0 flex-1 sm:max-w-xs"
+            placeholder="Search by name or code"
+            value={search}
+            onChange={(q) => update({ q }, { replace: true })}
+          />
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <PageSizeSelect
+              value={pageSize}
+              options={PAGE_SIZES}
+              onChange={setPageSize}
+            />
+          </div>
+          {nav('w-full justify-center md:w-auto')}
+        </div>
+
+        {filtersOpen && (
+          <div
+            id="catalog-filters"
+            className="absolute top-full left-0 mt-1 flex w-full flex-wrap items-end gap-3 rounded-lg border bg-background p-4 shadow-lg sm:w-auto"
+          >
+            <FilterSelect
+              id="filter-category"
+              label="Category"
+              allLabel="All categories"
+              value={category}
+              options={categories.data}
+              onChange={(v) => update({ category: v })}
+            />
+            <FilterSelect
+              id="filter-manufacturer"
+              label="Manufacturer"
+              allLabel="All manufacturers"
+              value={manufacturer}
+              options={manufacturers.data}
+              onChange={(v) => update({ manufacturer: v })}
+            />
+            <Button
+              variant="outline"
+              disabled={!activeFilters && !search}
+              onClick={() =>
+                update({
+                  q: undefined,
+                  category: undefined,
+                  manufacturer: undefined,
+                })
+              }
+            >
+              <RotateCcw /> Reset
+            </Button>
+          </div>
+        )}
       </div>
 
       {isPending ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-64" />
+        <div className={GRID}>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="h-80" />
           ))}
         </div>
-      ) : data && data.data.length > 0 ? (
+      ) : isError ? (
+        <p className="py-16 text-center text-muted-foreground">
+          Could not load the catalog. Please try again.
+        </p>
+      ) : data.data.length > 0 ? (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <p className="mb-4 text-sm text-muted-foreground">
+            Showing {first.toLocaleString('en-US')}–
+            {(first + data.data.length - 1).toLocaleString('en-US')} of{' '}
+            {data.total.toLocaleString('en-US')}
+          </p>
+          <div
+            className={cn(
+              GRID,
+              'transition-opacity',
+              isPlaceholderData && 'opacity-60',
+            )}
+          >
             {data.data.map((p) => (
-              <ProductCard
-                key={p.id}
-                product={p}
-                onOpen={() => setDetail(p)}
-                onAdd={(quantity) => addToCart(p, quantity)}
-              />
+              <ProductCard key={p.id} product={p} onOpen={() => setDetail(p)} />
             ))}
           </div>
-          <Pagination
-            page={data.page}
-            pageCount={data.pageCount}
-            total={data.total}
-            onPage={setPage}
-          />
+          {nav('mt-6 justify-center md:justify-end')}
         </>
       ) : (
         <p className="py-16 text-center text-muted-foreground">
@@ -319,17 +292,34 @@ export function CatalogPage() {
         </p>
       )}
 
-      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+      <Dialog open={!!detail} onOpenChange={(open) => !open && setDetail(null)}>
         <DialogContent>
           {detail && (
-            <ProductDetail
-              key={detail.id}
-              product={detail}
-              onAdd={(quantity) => {
-                addToCart(detail, quantity)
-                setDetail(null)
-              }}
-            />
+            <>
+              <DialogHeader className="pr-6">
+                <DialogTitle className="leading-snug">
+                  {detail.name}
+                </DialogTitle>
+                <DialogDescription>{detail.category.name}</DialogDescription>
+              </DialogHeader>
+              <ProductCover product={detail} className="h-64 rounded-md" />
+              <p className="text-sm whitespace-pre-line">
+                {detail.description}
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+                <div>
+                  <div className="text-lg font-semibold">
+                    {money(detail.price)}
+                  </div>
+                  {detail.quantity > 0 && (
+                    <div className="text-xs text-muted-foreground">
+                      {detail.quantity} in stock
+                    </div>
+                  )}
+                </div>
+                <AddToCart product={detail} />
+              </div>
+            </>
           )}
         </DialogContent>
       </Dialog>

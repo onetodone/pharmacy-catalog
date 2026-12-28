@@ -3,6 +3,7 @@ import { OrderStatus, PaymentStatus, Prisma, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthUser } from '../common/auth-user'
 import { paginate } from '../common/dto/pagination.dto'
+import { omit } from '../common/omit'
 import { CheckoutDto, ListOrdersDto } from './dto/order.dto'
 import { allowedNextStatuses } from './order-status'
 
@@ -13,6 +14,10 @@ const orderInclude = {
   customer: { select: { id: true, name: true, email: true } },
   supplier: { select: { id: true, name: true, email: true } },
 } satisfies Prisma.OrderInclude
+
+type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>
+
+const PAYABLE_STATUSES: PaymentStatus[] = [PaymentStatus.UNPAID, PaymentStatus.DECLINED]
 
 @Injectable()
 export class OrdersService {
@@ -104,11 +109,12 @@ export class OrdersService {
       return ids
     })
 
-    return this.prisma.order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: { id: { in: createdIds } },
       include: orderInclude,
       orderBy: { id: 'asc' },
     })
+    return orders.map((order) => this.present(user, order))
   }
 
   async list(user: AuthUser, dto: ListOrdersDto) {
@@ -130,13 +136,17 @@ export class OrdersService {
       this.prisma.order.count({ where }),
     ])
 
-    return paginate(rows, total, dto)
+    return paginate(
+      rows.map((row) => this.present(user, row)),
+      total,
+      dto,
+    )
   }
 
   async getOne(user: AuthUser, id: number) {
     const order = await this.prisma.order.findUnique({ where: { id }, include: orderInclude })
     if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
-    return order
+    return this.present(user, order)
   }
 
   async updateStatus(user: AuthUser, id: number, next: OrderStatus) {
@@ -147,7 +157,7 @@ export class OrdersService {
       throw new ForbiddenException(`Cannot move an order from ${order.status} to ${next}`)
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       if (next === OrderStatus.CANCELLED) {
         for (const item of order.items) {
           await tx.product.update({
@@ -158,6 +168,25 @@ export class OrdersService {
       }
       return tx.order.update({ where: { id }, data: { status: next }, include: orderInclude })
     })
+    return this.present(user, updated)
+  }
+
+  /**
+   * Demo payment: marks the customer's order as paid without charging anything.
+   * The status conditions live in the update itself, so a concurrent cancel or
+   * second payment cannot slip in between the check and the write.
+   */
+  async pay(user: AuthUser, id: number) {
+    const order = await this.prisma.order.findUnique({ where: { id } })
+    if (!order || !this.canSee(user, order)) throw new NotFoundException('Order not found')
+
+    const { count } = await this.prisma.order.updateMany({
+      where: { id, status: { not: OrderStatus.CANCELLED }, paymentStatus: { in: PAYABLE_STATUSES } },
+      data: { paymentStatus: PaymentStatus.PAID },
+    })
+    if (count === 0) throw new BadRequestException('This order cannot be paid')
+
+    return this.getOne(user, id)
   }
 
   async updatePaymentStatus(user: AuthUser, id: number, next: PaymentStatus) {
@@ -178,6 +207,11 @@ export class OrdersService {
     if (!order) throw new NotFoundException('Order not found')
     await this.prisma.order.delete({ where: { id } })
     return { ok: true }
+  }
+
+  /** Customers must not learn which supplier fulfils an order. */
+  private present(user: AuthUser, order: OrderWithRelations) {
+    return user.role === Role.CUSTOMER ? omit(order, 'supplier', 'supplierId') : order
   }
 
   private canSee(user: AuthUser, order: { customerId: number; supplierId: number }) {

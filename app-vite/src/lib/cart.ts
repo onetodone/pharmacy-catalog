@@ -7,8 +7,6 @@ export interface CartLine {
   code: string
   price: number
   cover: string | null
-  supplierId: number
-  supplierName: string
   maxQuantity: number
   quantity: number
 }
@@ -74,6 +72,21 @@ export const useCart = create<CartState>()(
       totalPrice: () =>
         get().lines.reduce((sum, l) => sum + l.quantity * l.price, 0),
     }),
-    { name: 'pharmacy.cart' },
+    {
+      name: 'pharmacy.cart',
+      version: 1,
+      // Carts stored without a version carry supplier fields.
+      migrate: (stored) => ({
+        lines: ((stored as { lines?: CartLine[] }).lines ?? []).map((l) => ({
+          productId: l.productId,
+          name: l.name,
+          code: l.code,
+          price: l.price,
+          cover: l.cover,
+          maxQuantity: l.maxQuantity,
+          quantity: l.quantity,
+        })),
+      }),
+    },
   ),
 )
