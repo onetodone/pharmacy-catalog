@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib'
 import { OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { ConfigService } from '@nestjs/config'
 import { resolveCompany } from './company'
@@ -92,4 +93,29 @@ describe('renderInvoicePdf', () => {
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
     expect(pdf.toString('latin1')).toContain(`/Count ${pages}\n`)
   })
+
+  it('prints product names that wrap in full', async () => {
+    const names = ['Cardiomagnyl 150 mg, 100 tablets', 'Magnesium Sulfate 25% 5 ml solution for injection, 10 ampoules']
+    const invoice = buildInvoice(purchase({ orders: names.map(() => order('1.00', 1)) }), seller)!
+    invoice.lines.forEach((line, i) => Object.assign(line, { name: names[i], code: '504388' }))
+    const pdf = await renderInvoicePdf(invoice)
+
+    // A cut-off text ends with an ellipsis, which then shows up in the character map of the font.
+    const characterMaps = inflateStreams(pdf).filter((stream) => stream.includes('begincmap'))
+    expect(characterMaps.length).toBeGreaterThan(0)
+    expect(characterMaps.join()).not.toMatch(/<2026>/i)
+  })
 })
+
+function inflateStreams(pdf: Buffer): string[] {
+  const streams: string[] = []
+  for (let start = pdf.indexOf('stream\n'); start !== -1; start = pdf.indexOf('\nstream\n', start + 1)) {
+    const from = pdf.indexOf('\n', start + 1) + 1
+    try {
+      streams.push(inflateSync(pdf.subarray(from, pdf.indexOf('\nendstream', from))).toString('latin1'))
+    } catch {
+      // Not a compressed stream.
+    }
+  }
+  return streams
+}

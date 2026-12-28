@@ -69,7 +69,7 @@ Seeded by `pnpm db:seed`. **Password for all accounts: `11111111`.**
 | `customer2` | CUSTOMER | Green Valley Drugstore |
 | `customer3` | CUSTOMER | **Left unapproved** — approve it from **Admin → Users** to demo the flow |
 
-> The seed also creates 6 categories, 6 manufacturers, 24 products, 3 news posts and 2 sample
+> The seed also creates 7 categories, 6 manufacturers, 24 products, 3 news posts and 2 sample
 > orders. It is idempotent (upsert / count-guarded), so it is safe to re-run.
 
 ---
@@ -362,7 +362,6 @@ Root (`package.json`) — run across the whole workspace:
 - [ ] Product images: only a single `cover` is supported; no gallery, no cleanup of replaced
       or orphaned files on disk.
 - [ ] Pagination is offset-based everywhere; add cursor pagination for large catalogs.
-- [ ] No **restore** UI/endpoint for archived products; no hard-delete path.
 - [ ] OpenAPI / Swagger document generation (`@nestjs/swagger`).
 - [ ] Move `MIN_ORDER_TOTAL` / other business config into the DB so admins can change it.
 - [ ] Readiness probe with a DB connectivity check beyond `GET /api/health`.
@@ -370,10 +369,10 @@ Root (`package.json`) — run across the whole workspace:
 ### Frontend
 
 - [ ] Frontend tests (component tests or Playwright).
-- [ ] Optimistic updates / error handling around mutations.
 - [ ] Accessibility pass (focus traps, ARIA on custom widgets, keyboard nav on tables).
 - [ ] i18n (the app is English-only).
-- [ ] Empty / loading / error states are minimal on several admin tables.
+- [ ] Error state with a retry when a list fails to load; the catalog, news items and statistics
+      have one.
 - [ ] Cart lives only in `localStorage` — no server-side cart, lost across devices.
 
 ### Features
