@@ -160,6 +160,44 @@ export interface Paginated<T> {
   pageCount: number
 }
 
+export type StatsPeriod = '30d' | '12w' | '12m' | 'year' | 'all'
+
+export type StatsInterval = 'day' | 'week' | 'month'
+
+export interface SalesPoint {
+  /** First day of the interval, `YYYY-MM-DD` in UTC. */
+  date: string
+  sales: number
+  orders: number
+}
+
+export interface SalesByParty {
+  id: number
+  name: string
+  orders: number
+  sales: number
+}
+
+export interface SalesStats {
+  period: StatsPeriod
+  interval: StatsInterval
+  totals: { sales: number; orders: number; units: number; averageOrder: number }
+  timeline: SalesPoint[]
+  ordersByStatus: Record<OrderStatus, number>
+  topProducts: {
+    id: number
+    name: string
+    code: string
+    units: number
+    sales: number
+  }[]
+  categories: { id: number; name: string; sales: number }[]
+  /** Sent to admins only. */
+  suppliers?: SalesByParty[]
+  /** Sent to admins only. */
+  topCustomers?: SalesByParty[]
+}
+
 export interface StatsOverview {
   productCount: number
   lowStock: number

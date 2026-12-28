@@ -96,11 +96,17 @@ export async function createOrder(
     unitPrice: number
     status?: OrderStatus
     paymentStatus?: PaymentStatus
+    createdAt?: Date
   },
 ) {
   const total = Number((args.unitPrice * args.quantity).toFixed(2))
   const purchase = await prisma.purchase.create({
-    data: { code: `TST-${randomUUID()}`, customerId: args.customerId, paymentStatus: args.paymentStatus },
+    data: {
+      code: `TST-${randomUUID()}`,
+      customerId: args.customerId,
+      paymentStatus: args.paymentStatus,
+      createdAt: args.createdAt,
+    },
   })
   return prisma.order.create({
     data: {
@@ -110,6 +116,7 @@ export async function createOrder(
       supplierId: args.supplierId,
       status: args.status ?? OrderStatus.PENDING,
       totalPrice: total,
+      createdAt: args.createdAt,
       items: {
         create: [{ productId: args.productId, quantity: args.quantity, price: args.unitPrice, totalPrice: total }],
       },
