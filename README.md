@@ -1,7 +1,7 @@
 # Pharmacy Catalog
 
 A B2B/B2C (wholesale) multi-vendor pharmacy shop. `ADMIN` runs the platform, `SUPPLIER` owns products and fulfils
-orders, `CUSTOMER` browses the catalog and checks out (one order per supplier).
+orders, `CUSTOMER` browses the catalog and checks out (one order for the customer, split between suppliers).
 
 The repository is a **pnpm workspace** with two packages:
 
@@ -102,8 +102,9 @@ Seeded by `pnpm db:seed`. **Password for all accounts: `11111111`.**
 - In development the Vite dev server proxies `/api` and `/uploads` to the API. In production a
   reverse proxy is expected to route both to `app-nest` (or set `VITE_API_URL` /
   `VITE_ASSETS_URL` to an absolute origin with CORS configured).
-- **Cart** is 100 % client-side (`zustand` + `localStorage`). Checkout groups the cart by
-  `product.ownerId` → **one `Order` per supplier**.
+- **Cart** is 100 % client-side (`zustand` + `localStorage`). Checkout creates one
+  `Purchase` for the customer and groups the cart by `product.ownerId` → **one `Order` per
+  supplier** inside it.
 
 ---
 
@@ -138,13 +139,16 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 
 ### Data model ([`prisma/schema.prisma`](./app-nest/prisma/schema.prisma))
 
-`User` · `Session` · `Category` · `Manufacturer` · `Product` · `Order` · `OrderItem` · `Post`
+`User` · `Session` · `Category` · `Manufacturer` · `Product` · `Purchase` · `Order` · `OrderItem` · `Post`
 
 - Enums: `Role` (`ADMIN` / `SUPPLIER` / `CUSTOMER`), `OrderStatus`
   (`PENDING` → `PROCESSING` → `SHIPPED` → `DELIVERED`, or `CANCELLED`),
   `PaymentStatus` (`UNPAID` / `PENDING` / `PAID` / `DECLINED`).
 - `Product.archived` = soft delete (order history keeps referencing archived products).
 - `User.approved` — customer self-signups wait for admin approval; `User.banned` blocks login.
+- `Purchase` is what a customer places and pays for: it holds the payment status, the note and
+  one `Order` per supplier. `Purchase.code` = `ORD-NNNNN` (zero-padded purchase id).
+- `Order.refundedAt` marks an order cancelled after its purchase was paid.
 - `Order.code` = `SSS-NNNNN` (zero-padded supplier id + zero-padded order id).
 - `Product.price`, `Order.totalPrice`, `OrderItem.price/totalPrice` are `Decimal(10,2)` —
   they serialize to **strings** over JSON; the frontend coerces with `Number(...)`.
@@ -160,7 +164,8 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 | `categories` | `GET` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `manufacturers` | `GET` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `products` | `GET` (list, filtered + paginated), `GET /:id`, `POST`, `PATCH /:id`, `DELETE /:id`, `POST /:id/cover` (multipart) | list/detail scoped by role · write: ADMIN + SUPPLIER (own) |
-| `orders` | `POST /orders/checkout`, `GET`, `GET /:id`, `POST /:id/pay` (demo payment, CUSTOMER), `PATCH /:id/status`, `PATCH /:id/payment-status`, `DELETE /:id` | scoped by role (see below) |
+| `orders` | `POST /orders/checkout`, `GET`, `GET /:id`, `POST /:id/pay` (pays the whole purchase, CUSTOMER), `PATCH /:id/status`, `PATCH /:id/payment-status` (whole purchase, ADMIN), `DELETE /:id` | scoped by role (see below) |
+| `purchases` | `GET`, `GET /:id`, `POST /:id/pay` (demo payment) | CUSTOMER (own) |
 | `posts` | `GET`, `GET /:id` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `stats` | `GET /stats/overview` (dashboard aggregates) | ADMIN + SUPPLIER (own scope) |
 | `health` | `GET /health` | public |
@@ -168,7 +173,7 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 **Role scoping**: `SUPPLIER` sees only their own products / orders / stats; `CUSTOMER` sees
 only non-archived products and their own orders; `ADMIN` sees everything. Product and order
 responses for a `CUSTOMER` carry no supplier fields (`owner`, `ownerId`, `supplier`,
-`supplierId`).
+`supplierId`); a `SUPPLIER` is not told that an order is part of a larger purchase.
 
 ### Environment ([`app-nest/.env.example`](./app-nest/.env.example))
 
@@ -182,7 +187,7 @@ responses for a `CUSTOMER` carry no supplier fields (`owner`, `ownerId`, `suppli
 | `JWT_SECRET` | *(required in production)* | HS256 signing secret — resolved via `ConfigService`. In production the app **refuses to boot** while it is empty or still the placeholder. |
 | `JWT_EXPIRES_IN` | `15m` | access-token lifetime |
 | `JWT_REFRESH_EXPIRES_IN` | `30d` | refresh-token / session lifetime |
-| `MIN_ORDER_TOTAL` | `0` | minimum order total (USD) enforced at checkout; `0` disables it. |
+| `MIN_ORDER_TOTAL` | `0` | minimum total (USD) of each supplier's part, enforced at checkout; `0` disables it. |
 | `THROTTLE_TTL` | `60000` | rate-limit window for `/api/auth`, in milliseconds |
 | `THROTTLE_LIMIT` | `10` | login + register requests per window per IP |
 | `REFRESH_THROTTLE_LIMIT` | `60` | session refresh requests per window per IP |
@@ -287,17 +292,22 @@ pnpm --filter ./app-vite typecheck    # tsc -b
 
 - **Checkout splits one cart into one order per supplier** (`Order.code` = `SSS-NNNNN`).
   Duplicate cart lines are merged; archived / missing products are rejected.
-- **Stock** is decremented at checkout (inside a `$transaction`) and **restored when an order
-  is cancelled**.
+- **The customer sees one order** (`Purchase.code` = `ORD-NNNNN`) with one payment. Each supplier's
+  part is a numbered shipment with its own status, cancellation and delivery confirmation.
+- **Stock** is decremented at checkout (inside a `$transaction`, never below zero) and
+  **restored when an order is cancelled**. Reopening a cancelled order takes the stock again.
 - **Role-gated order state machine**
   ([`app-nest/src/orders/order-status.ts`](./app-nest/src/orders/order-status.ts)):
   - **Admin** — any transition.
   - **Supplier** (own orders) — `PENDING → PROCESSING → SHIPPED`, or `CANCELLED` while not shipped.
   - **Customer** (own orders) — `PENDING → CANCELLED`, `SHIPPED → DELIVERED`.
-- **Payment status** (`UNPAID` / `PENDING` / `PAID` / `DECLINED`) is set manually by
-  admin / supplier. A customer can also pay an `UNPAID` or `DECLINED` order that is not
-  cancelled: this is a **demo payment** that marks the order `PAID` without a payment gateway,
-  card details or a charge.
+- **Payment status** (`UNPAID` / `PENDING` / `PAID` / `DECLINED`) belongs to the whole purchase
+  and is set manually by an admin; suppliers only see it. A customer can also pay an `UNPAID` or
+  `DECLINED` purchase that still has a shipment to deliver: this is a **demo payment** that marks
+  the purchase `PAID` without a payment gateway, card details or a charge.
+- **Refunds** are recorded, not paid out: cancelling an order of a paid purchase sets its
+  `refundedAt`. An order cancelled before the payment is not covered by it and cannot be reopened
+  while the purchase is paid.
 - `MIN_ORDER_TOTAL` (per-supplier order total) is enforced at checkout when `> 0`.
 
 ---
