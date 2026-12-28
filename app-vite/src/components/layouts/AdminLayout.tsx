@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   Boxes,
+  ChartColumn,
   Factory,
   FileText,
   LayoutDashboard,
@@ -62,6 +63,12 @@ const NAV: NavItem[] = [
     to: '/admin/payouts',
     label: 'Payouts',
     icon: Wallet,
+    roles: ['ADMIN', 'SUPPLIER'],
+  },
+  {
+    to: '/admin/statistics',
+    label: 'Statistics',
+    icon: ChartColumn,
     roles: ['ADMIN', 'SUPPLIER'],
   },
   {

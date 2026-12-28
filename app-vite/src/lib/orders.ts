@@ -101,6 +101,7 @@ export function useDeleteOrder() {
     mutationFn: (id: number) => api.delete(`/orders/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['orders'] })
+      qc.invalidateQueries({ queryKey: ['stats'] })
       toast.success('Order deleted')
     },
     onError: (err) => toast.error(apiError(err, 'Could not delete order')),
