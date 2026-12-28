@@ -78,7 +78,10 @@ export function DashboardPage() {
                   <s.icon className="h-5 w-5 text-primary" />
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-2xl font-semibold">
+                  <div
+                    className="truncate text-xl font-semibold"
+                    title={String(s.value)}
+                  >
                     {s.value}
                   </div>
                   <div className="text-xs text-muted-foreground">{s.label}</div>
@@ -133,26 +136,22 @@ export function DashboardPage() {
               <Link
                 key={o.id}
                 to={`/admin/orders?q=${o.code}`}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted"
+                className="block space-y-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted"
               >
-                <div className="min-w-40 flex-1">
-                  <div className="font-medium">{o.code}</div>
-                  <div
-                    className="truncate text-xs text-muted-foreground"
+                <div className="flex justify-between gap-3 font-medium">
+                  <span>{o.code}</span>
+                  <span>{money(o.totalPrice)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
                     title={o.customer.name}
                   >
                     {date(o.createdAt)} · {o.customer.name}
-                  </div>
-                </div>
-                <span className="w-20">
+                  </span>
                   <PaymentStatusBadge status={o.paymentStatus} />
-                </span>
-                <span className="w-24">
                   <OrderStatusBadge status={o.status} />
-                </span>
-                <span className="w-24 text-right font-medium">
-                  {money(o.totalPrice)}
-                </span>
+                </div>
               </Link>
             ))}
           </CardContent>
