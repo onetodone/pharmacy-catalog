@@ -148,7 +148,8 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 - `User.approved` — customer self-signups wait for admin approval; `User.banned` blocks login.
 - `Purchase` is what a customer places and pays for: it holds the payment status, the note and
   one `Order` per supplier. `Purchase.code` = `ORD-NNNNN` (zero-padded purchase id).
-- `Order.refundedAt` marks an order cancelled after its purchase was paid.
+- `Order.refundedAt` marks an order cancelled after its purchase was paid; `Order.paidOutAt` marks
+  one the company has paid its supplier for.
 - `Order.code` = `SSS-NNNNN` (zero-padded supplier id + zero-padded order id).
 - `Product.price`, `Order.totalPrice`, `OrderItem.price/totalPrice` are `Decimal(10,2)` —
   they serialize to **strings** over JSON; the frontend coerces with `Number(...)`.
@@ -166,6 +167,7 @@ Two global guards (registered in [`app.module.ts`](./app-nest/src/app.module.ts)
 | `products` | `GET` (list, filtered + paginated), `GET /:id`, `POST`, `PATCH /:id`, `DELETE /:id`, `POST /:id/cover` (multipart) | list/detail scoped by role · write: ADMIN + SUPPLIER (own) |
 | `orders` | `POST /orders/checkout`, `GET`, `GET /:id`, `POST /:id/pay` (pays the whole purchase, CUSTOMER), `PATCH /:id/status`, `PATCH /:id/payment-status` (whole purchase, ADMIN), `DELETE /:id` | scoped by role (see below) |
 | `purchases` | `GET`, `GET /:id`, `POST /:id/pay` (demo payment) | CUSTOMER (own) |
+| `payouts` | `GET`, `GET /summary` · `POST /orders/:id/pay`, `POST /orders/:id/undo`, `POST /suppliers/:id/pay` | read: ADMIN + SUPPLIER (own) · write: ADMIN |
 | `posts` | `GET`, `GET /:id` · `POST` / `PATCH /:id` / `DELETE /:id` | read: any · write: ADMIN |
 | `stats` | `GET /stats/overview` (dashboard aggregates) | ADMIN + SUPPLIER (own scope) |
 | `health` | `GET /health` | public |
@@ -244,7 +246,7 @@ src/
     auth/                 LoginPage · RegisterPage
     shop/                 Catalog · Cart · Checkout · ShopOrders · ShopProfile · News · NewsItem
     admin/                Dashboard · AdminProducts · ProductForm · Categories · Manufacturers ·
-                          AdminOrders · Users · AdminNews · AdminProfile
+                          AdminOrders · Payouts · Users · AdminNews · AdminProfile
 ```
 
 ### Routing
@@ -283,8 +285,8 @@ pnpm --filter ./app-vite typecheck    # tsc -b
 | Role | Area | Can see / do |
 |---|---|---|
 | `CUSTOMER` | Storefront (`/`) | Catalog, cart, checkout, own orders and their demo payment, profile, news. Never sees which supplier sells a product. Self-registration held until an admin approves the account. |
-| `SUPPLIER` | Admin panel (`/admin`) | Dashboard (own scope), own products (CRUD + cover upload), orders placed against them, own profile. |
-| `ADMIN` | Admin panel (`/admin`) | Everything: all products / orders / users, categories, manufacturers, news, platform dashboard. |
+| `SUPPLIER` | Admin panel (`/admin`) | Dashboard (own scope), own products (CRUD + cover upload), orders placed against them, own payouts (read-only), own profile. |
+| `ADMIN` | Admin panel (`/admin`) | Everything: all products / orders / payouts / users, categories, manufacturers, news, platform dashboard. |
 
 ---
 
@@ -308,6 +310,11 @@ pnpm --filter ./app-vite typecheck    # tsc -b
 - **Refunds** are recorded, not paid out: cancelling an order of a paid purchase sets its
   `refundedAt`. An order cancelled before the payment is not covered by it and cannot be reopened
   while the purchase is paid.
+- **Payouts**: the customer pays the company, and the company owes each supplier the full total of
+  their order from the moment the purchase is `PAID` until the payout is recorded. No money is
+  transferred. An admin pays one order or everything due to a supplier; the latter is refused when
+  the amount has changed since it was shown. An order that is paid out cannot be cancelled, deleted
+  or set back to unpaid until its payout is undone.
 - `MIN_ORDER_TOTAL` (per-supplier order total) is enforced at checkout when `> 0`.
 
 ---
