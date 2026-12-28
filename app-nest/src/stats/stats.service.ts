@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { OrderStatus, Prisma, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthUser } from '../common/auth-user'
+import { LOW_STOCK_THRESHOLD } from '../common/stock'
 
 @Injectable()
 export class StatsService {
@@ -14,7 +15,9 @@ export class StatsService {
 
     const [productCount, lowStock, orderGroups, revenueAgg, recentOrders, latestPosts, userCounts] = await Promise.all([
       this.prisma.product.count({ where: { ...productWhere, archived: false } }),
-      this.prisma.product.count({ where: { ...productWhere, archived: false, quantity: { lte: 5 } } }),
+      this.prisma.product.count({
+        where: { ...productWhere, archived: false, quantity: { lte: LOW_STOCK_THRESHOLD } },
+      }),
       this.prisma.order.groupBy({ by: ['status'], where: orderWhere, _count: { _all: true } }),
       this.prisma.order.aggregate({
         where: { ...orderWhere, paymentStatus: 'PAID' },

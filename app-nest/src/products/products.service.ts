@@ -3,6 +3,8 @@ import { Prisma, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthUser } from '../common/auth-user'
 import { paginate } from '../common/dto/pagination.dto'
+import { LOW_STOCK_THRESHOLD } from '../common/stock'
+import { omit } from '../common/omit'
 import { CreateProductDto, ListProductsDto, UpdateProductDto } from './dto/product.dto'
 
 const productInclude = {
@@ -10,6 +12,8 @@ const productInclude = {
   manufacturer: { select: { id: true, name: true } },
   owner: { select: { id: true, name: true } },
 } satisfies Prisma.ProductInclude
+
+type ProductWithRelations = Prisma.ProductGetPayload<{ include: typeof productInclude }>
 
 @Injectable()
 export class ProductsService {
@@ -31,7 +35,12 @@ export class ProductsService {
 
     if (dto.categoryId) where.categoryId = dto.categoryId
     if (dto.manufacturerId) where.manufacturerId = dto.manufacturerId
-    if (dto.inStock) where.quantity = { gt: 0 }
+    if (dto.inStock || dto.lowStock) {
+      where.quantity = {
+        ...(dto.inStock && { gt: 0 }),
+        ...(dto.lowStock && { lte: LOW_STOCK_THRESHOLD }),
+      }
+    }
     if (dto.search) {
       where.OR = [
         { name: { contains: dto.search, mode: 'insensitive' } },
@@ -50,7 +59,11 @@ export class ProductsService {
       this.prisma.product.count({ where }),
     ])
 
-    return paginate(rows, total, dto)
+    return paginate(
+      rows.map((row) => this.present(user, row)),
+      total,
+      dto,
+    )
   }
 
   async getOne(user: AuthUser, id: number) {
@@ -63,7 +76,7 @@ export class ProductsService {
     if (user.role === Role.CUSTOMER && product.archived) {
       throw new NotFoundException('Product not found')
     }
-    return product
+    return this.present(user, product)
   }
 
   async create(user: AuthUser, dto: CreateProductDto) {
@@ -131,6 +144,11 @@ export class ProductsService {
       data: { cover: relativePath },
       include: productInclude,
     })
+  }
+
+  /** Customers must not learn which supplier sells a product. */
+  private present(user: AuthUser, product: ProductWithRelations) {
+    return user.role === Role.CUSTOMER ? omit(product, 'owner', 'ownerId') : product
   }
 
   private async getOwned(user: AuthUser, id: number) {

@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { OrderStatus, PaymentStatus, Role } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
@@ -35,6 +35,7 @@ describe('OrdersService', () => {
     order: {
       create: jest.Mock
       update: jest.Mock
+      updateMany: jest.Mock
       findUnique: jest.Mock
       findMany: jest.Mock
       count: jest.Mock
@@ -53,6 +54,7 @@ describe('OrdersService', () => {
       order: {
         create: jest.fn(({ data }: any) => Promise.resolve({ id: ++orderSeq, ...data })),
         update: jest.fn(({ data }: any) => Promise.resolve({ id: orderSeq, ...data })),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUnique: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
@@ -112,7 +114,7 @@ describe('OrdersService', () => {
         expect.objectContaining({ data: expect.objectContaining({ supplierId: supplier2.id, totalPrice: 7 }) }),
       )
       expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: [101, 102] } } }))
-      expect(result).toBe(created)
+      expect(result).toEqual(created)
     })
 
     it('runs the whole checkout inside a single transaction', async () => {
@@ -313,6 +315,39 @@ describe('OrdersService', () => {
     })
   })
 
+  // ─── pay ─────────────────────────────────────────────────────────────────────
+
+  describe('pay', () => {
+    const row = { id: 1, customerId: customer.id, supplierId: supplier1.id }
+
+    it('marks an unpaid or declined order as PAID', async () => {
+      prisma.order.findUnique.mockResolvedValue(row)
+
+      await service.pay(customer, 1)
+
+      expect(prisma.order.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 1,
+          status: { not: OrderStatus.CANCELLED },
+          paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.DECLINED] },
+        },
+        data: { paymentStatus: PaymentStatus.PAID },
+      })
+    })
+
+    it('rejects an order that is not payable', async () => {
+      prisma.order.findUnique.mockResolvedValue(row)
+      prisma.order.updateMany.mockResolvedValue({ count: 0 })
+      await expect(service.pay(customer, 1)).rejects.toThrow(BadRequestException)
+    })
+
+    it("404s on another customer's order", async () => {
+      prisma.order.findUnique.mockResolvedValue({ ...row, customerId: 31 })
+      await expect(service.pay(customer, 1)).rejects.toThrow(NotFoundException)
+      expect(prisma.order.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
   // ─── getOne / list / remove ──────────────────────────────────────────────────
 
   describe('getOne', () => {
@@ -321,10 +356,21 @@ describe('OrdersService', () => {
       await expect(service.getOne(supplier2, 1)).rejects.toThrow(NotFoundException)
     })
 
-    it('returns the order to its customer', async () => {
-      const order = { id: 1, customerId: customer.id, supplierId: supplier1.id }
+    const order = {
+      id: 1,
+      customerId: customer.id,
+      supplierId: supplier1.id,
+      supplier: { id: supplier1.id, name: 'S1', email: 's1@x' },
+    }
+
+    it('returns the order to its customer without the supplier', async () => {
       prisma.order.findUnique.mockResolvedValue(order)
-      await expect(service.getOne(customer, 1)).resolves.toBe(order)
+      await expect(service.getOne(customer, 1)).resolves.toEqual({ id: 1, customerId: customer.id })
+    })
+
+    it.each([admin, supplier1])('keeps the supplier for $role', async (user) => {
+      prisma.order.findUnique.mockResolvedValue(order)
+      await expect(service.getOne(user, 1)).resolves.toEqual(order)
     })
   })
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common'
 import { Role } from '@prisma/client'
 import { OrdersService } from './orders.service'
 import { Roles } from '../common/decorators/roles.decorator'
@@ -24,6 +24,13 @@ export class OrdersController {
   @Get(':id')
   getOne(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.service.getOne(user, id)
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Post(':id/pay')
+  @HttpCode(200)
+  pay(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.service.pay(user, id)
   }
 
   @Patch(':id/status')
