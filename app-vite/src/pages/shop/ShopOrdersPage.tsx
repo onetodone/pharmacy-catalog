@@ -4,20 +4,15 @@ import { ChevronDown, ChevronRight, CreditCard, RotateCcw } from 'lucide-react'
 import { api } from '@/lib/api'
 import { dateTime, money } from '@/lib/format'
 import { useListParams } from '@/lib/list-params'
-import {
-  ORDER_STATUSES,
-  PAYMENT_STATUSES,
-  allowedNextStatuses,
-  isPayable,
-  useUpdateOrderStatus,
-} from '@/lib/orders'
-import type { CustomerOrder, Paginated } from '@/lib/types'
+import { ORDER_STATUSES, PAYMENT_STATUSES, isPayable } from '@/lib/orders'
+import type { Paginated, Purchase } from '@/lib/types'
 import { FilterSelect } from '@/components/FilterSelect'
 import { PageHeader } from '@/components/PageHeader'
 import { PageNav, PageSizeSelect } from '@/components/Pagination'
 import { PayOrderDialog } from '@/components/PayOrderDialog'
 import { SearchInput } from '@/components/SearchInput'
-import { OrderItems } from '@/components/OrderItems'
+import { ShipmentActions } from '@/components/ShipmentActions'
+import { ShipmentList } from '@/components/ShipmentList'
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/badges'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -39,9 +34,8 @@ const toOptions = (values: string[]) =>
 export function ShopOrdersPage() {
   const { params, page, pageSize, update, setPage, setPageSize } =
     useListParams(PAGE_SIZES, 10)
-  const [paying, setPaying] = useState<CustomerOrder | null>(null)
+  const [paying, setPaying] = useState<Purchase | null>(null)
   const [open, setOpen] = useState<number | null>(null)
-  const updateStatus = useUpdateOrderStatus()
 
   const search = params.get('q') ?? ''
   const status = ORDER_STATUSES.find((s) => s === params.get('status'))
@@ -59,10 +53,10 @@ export function ShopOrdersPage() {
   }
 
   const { data, isPending } = useQuery({
-    queryKey: ['orders', 'shop', query],
+    queryKey: ['purchases', query],
     queryFn: async () =>
       (
-        await api.get<Paginated<CustomerOrder>>('/orders', {
+        await api.get<Paginated<Purchase>>('/purchases', {
           params: query,
         })
       ).data,
@@ -139,13 +133,14 @@ export function ShopOrdersPage() {
                   </TableRow>
                 ))}
               {data?.data.map((order) => {
-                const next = allowedNextStatuses('CUSTOMER', order.status)
+                const { shipments } = order
+                const cancelled = order.status === 'CANCELLED'
                 return (
                   <Fragment key={order.id}>
                     <TableRow>
                       <TableCell>
                         <button
-                          aria-label={`Items of order ${order.code}`}
+                          aria-label={`Shipments of order ${order.code}`}
                           aria-expanded={open === order.id}
                           onClick={() =>
                             setOpen(open === order.id ? null : order.id)
@@ -160,6 +155,11 @@ export function ShopOrdersPage() {
                       </TableCell>
                       <TableCell className="font-medium">
                         {order.code}
+                        {shipments.length > 1 && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {shipments.length} shipments
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {dateTime(order.createdAt)}
@@ -171,7 +171,14 @@ export function ShopOrdersPage() {
                         <OrderStatusBadge status={order.status} />
                       </TableCell>
                       <TableCell className="text-right font-medium">
-                        {money(order.totalPrice)}
+                        {money(
+                          cancelled ? order.orderedTotal : order.totalPrice,
+                        )}
+                        {Number(order.refundedTotal) > 0 && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {money(order.refundedTotal)} refunded
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -180,31 +187,20 @@ export function ShopOrdersPage() {
                               <CreditCard /> Pay now
                             </Button>
                           )}
-                          {next.includes('CANCELLED') && (
+                          {shipments.length === 1 ? (
+                            <ShipmentActions
+                              shipment={shipments[0]}
+                              paymentStatus={order.paymentStatus}
+                            />
+                          ) : (
                             <Button
                               size="sm"
                               variant="outline"
                               onClick={() =>
-                                updateStatus.mutate({
-                                  id: order.id,
-                                  status: 'CANCELLED',
-                                })
+                                setOpen(open === order.id ? null : order.id)
                               }
                             >
-                              Cancel
-                            </Button>
-                          )}
-                          {next.includes('DELIVERED') && (
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                updateStatus.mutate({
-                                  id: order.id,
-                                  status: 'DELIVERED',
-                                })
-                              }
-                            >
-                              Confirm delivery
+                              {open === order.id ? 'Hide' : 'Shipments'}
                             </Button>
                           )}
                         </div>
@@ -213,7 +209,7 @@ export function ShopOrdersPage() {
                     {open === order.id && (
                       <TableRow>
                         <TableCell colSpan={7} className="p-0">
-                          <OrderItems items={order.items} note={order.note} />
+                          <ShipmentList purchase={order} />
                         </TableCell>
                       </TableRow>
                     )}

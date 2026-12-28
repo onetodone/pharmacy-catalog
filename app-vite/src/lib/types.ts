@@ -85,10 +85,38 @@ export interface Order {
   items: OrderItem[]
   customer: { id: number; name: string; email: string }
   supplier: { id: number; name: string; email: string }
+  /** The customer order this one is a part of. Only sent to admins. */
+  purchase?: { id: number; code: string }
 }
 
-/** Order as the API returns it to customers: without the supplier. */
-export type CustomerOrder = Omit<Order, 'supplier' | 'supplierId'>
+/** Part of a customer's order that is delivered separately. */
+export interface Shipment {
+  /** Order id, for status changes. */
+  id: number
+  number: number
+  status: OrderStatus
+  totalPrice: string
+  refundedAt: string | null
+  updatedAt: string
+  items: OrderItem[]
+}
+
+/** Order as a customer sees it: one number, one payment, one or more shipments. */
+export interface Purchase {
+  id: number
+  code: string
+  status: OrderStatus
+  paymentStatus: PaymentStatus
+  note: string
+  /** Total of all shipments, cancelled ones included. */
+  orderedTotal: string
+  /** Total without cancelled shipments. */
+  totalPrice: string
+  refundedTotal: string
+  createdAt: string
+  updatedAt: string
+  shipments: Shipment[]
+}
 
 export interface Post {
   id: number
